@@ -97,7 +97,13 @@ def pair_score(a: IdentityRecord, b: IdentityRecord):
 
     phone_score = 1.0 if a.norm_phone and b.norm_phone and a.norm_phone == b.norm_phone else 0.0
     dob_score = 1.0 if a.norm_dob and b.norm_dob and a.norm_dob == b.norm_dob else 0.0
-    name_score = fuzz.token_sort_ratio(a.norm_name, b.norm_name) / 100.0
+    # A missing name carries no similarity signal: rapidfuzz scores two empty
+    # strings as a perfect match, which would otherwise inflate the score for
+    # records lacking a name and cause false links.
+    if not a.norm_name or not b.norm_name:
+        name_score = 0.0
+    else:
+        name_score = fuzz.token_sort_ratio(a.norm_name, b.norm_name) / 100.0
 
     score = 0.4 * phone_score + 0.3 * dob_score + 0.3 * name_score
     return "fuzzy", round(score, 3)
