@@ -13,7 +13,7 @@ import argparse
 import os
 import pathlib
 
-from common.aws_client import get_client
+from common.aws_client import DEFAULT_S3_BUCKET, get_client
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data" / "fhir_ready"
 
@@ -25,7 +25,7 @@ def main():
     args = parser.parse_args()
 
     s3 = get_client("s3", target=args.target)
-    bucket = os.environ.get("S3_BUCKET", "health-fhir-demo")
+    bucket = os.environ.get("S3_BUCKET", DEFAULT_S3_BUCKET)
 
     existing = {b["Name"] for b in s3.list_buckets().get("Buckets", [])}
     if bucket not in existing:

@@ -13,6 +13,11 @@ from dotenv import load_dotenv
 
 _HEALTHLAKE_UNAVAILABLE_ON_FLOCI = {"healthlake"}
 
+# Single source of truth for the S3 bucket name used across the infra scripts
+# (setup_bucket.py uploads here, create_import_role.py scopes the import role to
+# it, run_import.py reads it back from state). Keep in sync with .env.example.
+DEFAULT_S3_BUCKET = "health-fhir-demo"
+
 _loaded = False
 
 
