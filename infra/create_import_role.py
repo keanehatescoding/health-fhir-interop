@@ -10,7 +10,7 @@ import json
 import os
 import time
 
-from common.aws_client import get_client
+from common.aws_client import DEFAULT_S3_BUCKET, get_client
 from infra.state import save
 
 ROLE_NAME = "health-fhir-demo-healthlake-import-role"
@@ -46,7 +46,7 @@ def build_access_policy(bucket):
 
 def main():
     iam = get_client("iam", target="real")
-    bucket = os.environ.get("S3_BUCKET", "health-fhir-demo-real")
+    bucket = os.environ.get("S3_BUCKET", DEFAULT_S3_BUCKET)
 
     try:
         resp = iam.create_role(
