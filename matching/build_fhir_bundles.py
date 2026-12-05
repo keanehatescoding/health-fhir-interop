@@ -134,9 +134,14 @@ def build_patient(person_id, member_records, national_id, linked_person_ids=None
     # NOT merged into one Patient; instead each side points at the other via
     # FHIR's own mechanism for "probably the same person" -- Patient.link
     # type=seealso -- so a human reviewer can resolve it later.
+    # Sort before emitting: review_links is keyed by sets of person ids, and
+    # set iteration order varies with PYTHONHASHSEED. Unsorted links make the
+    # generated NDJSON nondeterministic, which breaks CI's "regenerate and
+    # diff against committed data" drift check whenever a patient has more
+    # than one possible match.
     link = [
         {"other": {"reference": f"Patient/{other_id}"}, "type": "seealso"}
-        for other_id in (linked_person_ids or [])
+        for other_id in sorted(linked_person_ids or [])
     ]
 
     return Patient(
