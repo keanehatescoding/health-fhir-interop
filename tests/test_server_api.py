@@ -97,6 +97,29 @@ def test_dashboard_matches_known_synthetic_dataset_shape(client):
     assert d["consent_denials"][0]["display_name"] == "Susan Nyambura Kariuki"
 
 
+def test_before_view_raw_loader_keeps_every_facility_c_visit(tmp_path, monkeypatch):
+    """A Facility C patient with two visits must keep both events in the
+    "before" view; overwriting the per-key entry per row would silently
+    drop all but the last visit."""
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    monkeypatch.setattr(server, "RAW_DIR", raw_dir)
+    (raw_dir / "nhif_claims.csv").write_text(
+        "nhif_member_no,national_id,full_name,dob,phone,claim_id,facility_name,"
+        "service_date,diagnosis_code,procedure_desc,amount_kes,claim_status,consent_to_share\n"
+    )
+    (raw_dir / "facility_b_akuh.json").write_text("[]")
+    (raw_dir / "facility_c_clinic.txt").write_text(
+        "patient_code|full_name|dob|phone|visit_date|diagnosis_text|consent\n"
+        "CLX-1|Grace Wanjiru|14/05/1990|0722-100-001|2025-01-08|First visit|permit\n"
+        "CLX-1|Grace Wanjiru|14/05/1990|0722-100-001|2025-03-01|Second visit|permit\n"
+    )
+
+    entry = server.load_raw_by_key()[("facility_c", "CLX-1")]
+
+    assert [e["label"] for e in entry["events"]] == ["First visit", "Second visit"]
+
+
 def test_dashboard_risk_breakdown_covers_all_four_risk_rules(client):
     d = client.get("/api/dashboard").get_json()
     outcomes = {r["outcome"] for r in d["risk_breakdown"]}

@@ -341,13 +341,19 @@ def main():
                 valueString=visit["notes"],
             ))
 
+    # Facility C rows are visits, and one patient can have several of them:
+    # key Encounter/Condition ids by a per-patient visit index (like Facility
+    # B above), not by patient_code alone, or repeat visits collide on id.
+    facc_visit_counts = {}
     for row in facc_rows:
         person_id = key_to_person[("facility_c", row["patient_code"])]
-        enc_id = resource_id("encounter", "facility_c", row["patient_code"])
+        visit_index = facc_visit_counts.get(row["patient_code"], 0)
+        facc_visit_counts[row["patient_code"]] = visit_index + 1
+        enc_id = resource_id("encounter", "facility_c", row["patient_code"], str(visit_index))
         encounters.append(build_encounter(person_id, "facility_c", row["patient_code"], row["visit_date"], enc_id))
         conditions.append(build_condition(
             person_id, "facility_c", enc_id, None, row["diagnosis_text"],
-            resource_id("condition", "facility_c", row["patient_code"]), row["visit_date"],
+            resource_id("condition", "facility_c", row["patient_code"], str(visit_index)), row["visit_date"],
         ))
         note_consent("facility_c", row["patient_code"], person_id, row["consent"], row["visit_date"])
 
