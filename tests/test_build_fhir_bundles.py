@@ -42,6 +42,21 @@ def test_patient_without_links_has_no_link_element():
     assert patient.link is None
 
 
+def test_facility_c_first_visit_reuses_legacy_resource_id():
+    """A store populated by the pre-visit-index revision holds Facility C
+    resources under the patient_code-only id. The first visit must keep
+    that id so re-importing into the reused store updates it in place
+    instead of duplicating the visit; later visits get indexed ids."""
+    legacy_encounter = build_fhir_bundles.resource_id("encounter", "facility_c", "CLX-1")
+    legacy_condition = build_fhir_bundles.resource_id("condition", "facility_c", "CLX-1")
+    assert build_fhir_bundles.facility_c_resource_id("encounter", "CLX-1", 0) == legacy_encounter
+    assert build_fhir_bundles.facility_c_resource_id("condition", "CLX-1", 0) == legacy_condition
+    assert build_fhir_bundles.facility_c_resource_id("encounter", "CLX-1", 1) == \
+        build_fhir_bundles.resource_id("encounter", "facility_c", "CLX-1", "1")
+    assert build_fhir_bundles.facility_c_resource_id("condition", "CLX-1", 1) == \
+        build_fhir_bundles.resource_id("condition", "facility_c", "CLX-1", "1")
+
+
 def test_facility_c_patient_with_multiple_visits_gets_unique_resource_ids(tmp_path, monkeypatch):
     """Two Facility C rows for the same patient are two visits. Their
     Encounter/Condition ids must differ -- identical ids would collide on
@@ -86,3 +101,7 @@ def test_facility_c_patient_with_multiple_visits_gets_unique_resource_ids(tmp_pa
     assert {c["encounter"]["reference"] for c in conditions} == {
         f"Encounter/{e['id']}" for e in encounters}
     assert {c["code"]["text"] for c in conditions} == {"First visit", "Second visit"}
+    # First visit keeps the legacy patient_code-only id already in stores
+    # from the earlier revision; the repeat visit gets the indexed id.
+    assert encounters[0]["id"] == build_fhir_bundles.resource_id("encounter", "facility_c", "CLX-1")
+    assert conditions[0]["id"] == build_fhir_bundles.resource_id("condition", "facility_c", "CLX-1")
