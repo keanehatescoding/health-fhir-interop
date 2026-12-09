@@ -102,6 +102,24 @@ def resource_id(*parts):
     return str(uuid.uuid5(RESOURCE_NAMESPACE, "|".join(parts)))
 
 
+def facility_c_resource_id(resource_type, patient_code, visit_index):
+    """Facility C Encounter/Condition id for one visit.
+
+    The first visit for a patient keeps the pre-visit-index id
+    (``resource_id(resource_type, "facility_c", patient_code)``) that an
+    earlier revision used for every Facility C visit of that patient.
+    `infra/create_healthlake_store.py` reuses an existing data store and
+    `infra/run_import.py` imports without clearing it, so re-importing
+    into a store populated by that earlier revision must update those
+    resources in place rather than leaving the stale copies alongside
+    new ones under changed ids. Later visits (which previously collided
+    on the first visit's id) get the indexed id, as in Facility B.
+    """
+    if visit_index == 0:
+        return resource_id(resource_type, "facility_c", patient_code)
+    return resource_id(resource_type, "facility_c", patient_code, str(visit_index))
+
+
 def load_raw():
     nhif_rows = list(csv.DictReader((RAW_DIR / "nhif_claims.csv").open()))
     facb = json.loads((RAW_DIR / "facility_b_akuh.json").read_text())
@@ -341,13 +359,22 @@ def main():
                 valueString=visit["notes"],
             ))
 
+    # Facility C rows are visits, and one patient can have several of them.
+    # Repeat visits get a per-patient visit index (like Facility B above) or
+    # they collide on id; the first visit deliberately keeps the legacy
+    # patient_code-only id (see facility_c_resource_id) so re-importing
+    # into a store from the earlier revision updates in place instead of
+    # duplicating the visit.
+    facc_visit_counts = {}
     for row in facc_rows:
         person_id = key_to_person[("facility_c", row["patient_code"])]
-        enc_id = resource_id("encounter", "facility_c", row["patient_code"])
+        visit_index = facc_visit_counts.get(row["patient_code"], 0)
+        facc_visit_counts[row["patient_code"]] = visit_index + 1
+        enc_id = facility_c_resource_id("encounter", row["patient_code"], visit_index)
         encounters.append(build_encounter(person_id, "facility_c", row["patient_code"], row["visit_date"], enc_id))
         conditions.append(build_condition(
             person_id, "facility_c", enc_id, None, row["diagnosis_text"],
-            resource_id("condition", "facility_c", row["patient_code"]), row["visit_date"],
+            facility_c_resource_id("condition", row["patient_code"], visit_index), row["visit_date"],
         ))
         note_consent("facility_c", row["patient_code"], person_id, row["consent"], row["visit_date"])
 

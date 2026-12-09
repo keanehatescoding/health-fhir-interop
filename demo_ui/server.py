@@ -93,13 +93,18 @@ def load_raw_by_key():
 
     with (RAW_DIR / "facility_c_clinic.txt").open() as f:
         for row in csv.DictReader(f, delimiter="|"):
-            raw[("facility_c", row["patient_code"])] = {
+            # One row per visit: a patient with several visits keeps every
+            # event (like the NHIF loader above), instead of each later row
+            # overwriting the earlier ones.
+            entry = raw.setdefault(("facility_c", row["patient_code"]), {
                 "source": "Facility C - independent clinic (no national ID captured)",
                 "identity": {"patient_code": row["patient_code"], "name": row["full_name"],
                              "dob": row["dob"], "phone": row["phone"]},
                 "consent": row["consent"],
-                "events": [{"date": row["visit_date"], "label": row["diagnosis_text"], "detail": ""}],
-            }
+                "events": [],
+            })
+            entry["events"].append(
+                {"date": row["visit_date"], "label": row["diagnosis_text"], "detail": ""})
     return raw
 
 

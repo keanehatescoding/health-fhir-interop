@@ -71,6 +71,18 @@ python infra/run_import.py                  # poll to COMPLETED
 python infra/delete_healthlake_store.py     # stop billing
 ```
 
+**Re-running the import into an existing store:** no manual cleanup step is
+needed. `create_healthlake_store.py` reuses the store if its name already
+exists and `run_import.py` does not clear the store before importing, so
+re-imports rely on stable resource IDs to update in place. For Facility C,
+the first visit for each patient keeps the legacy patient-code-only
+Encounter/Condition IDs that the pre-visit-index revision used (see
+`facility_c_resource_id` in `matching/build_fhir_bundles.py`); repeat visits
+for the same patient get indexed IDs so they no longer collide with the
+first visit. Re-importing into a store populated by the earlier revision
+therefore updates the existing Facility C visits instead of leaving stale
+copies alongside duplicates under new IDs.
+
 To point the demo at the real store instead of the local mock, set
 `HEALTHLAKE_MODE=real` in `.env` (or `.env.real`).
 
