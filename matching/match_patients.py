@@ -92,8 +92,14 @@ def load_facility_c():
 
 def pair_score(a: IdentityRecord, b: IdentityRecord):
     """Returns (method, score) for a cross-source pair."""
-    if a.norm_national_id and b.norm_national_id and a.norm_national_id == b.norm_national_id:
-        return "deterministic", 1.0
+    if a.norm_national_id and b.norm_national_id:
+        if a.norm_national_id == b.norm_national_id:
+            return "deterministic", 1.0
+        # Two different national IDs identify two different people. Stage 2
+        # is only for records lacking a national ID; falling through to the
+        # fuzzy score would let a shared phone/DOB/name override the strongest
+        # identifier either source has and auto-merge two distinct people.
+        return "distinct", 0.0
 
     phone_score = 1.0 if a.norm_phone and b.norm_phone and a.norm_phone == b.norm_phone else 0.0
     dob_score = 1.0 if a.norm_dob and b.norm_dob and a.norm_dob == b.norm_dob else 0.0
@@ -129,14 +135,35 @@ def match():
     all_records = load_nhif() + load_facility_b() + load_facility_c()
     uf = UnionFind([r for r in all_records])
 
-    possible_links = []  # (record_a, record_b, score) for the review band
+    # Normalized national IDs known to belong to each component. Two records
+    # with different national IDs are different people even if they share a
+    # name/phone/DOB; without this, a record lacking a national ID could
+    # transitively bridge those two people into one cluster.
+    ids_by_component = {
+        r: ({r.norm_national_id} if r.norm_national_id else set())
+        for r in all_records
+    }
+
+    possible_links = []  # (record_a, record_b, method, score) for review
 
     for a, b in combinations(all_records, 2):
         if a.source == b.source:
             continue  # matching is a cross-source problem here
         method, score = pair_score(a, b)
         if score >= FUZZY_AUTO_LINK_THRESHOLD:
+            root_a, root_b = uf.find(a), uf.find(b)
+            if root_a == root_b:
+                continue
+            ids_a, ids_b = ids_by_component[root_a], ids_by_component[root_b]
+            if ids_a and ids_b and ids_a != ids_b:
+                # Each component already identifies a person and they are not
+                # the same person. Keep them separate and surface the link so
+                # a human can review it instead of silently merging.
+                possible_links.append((a, b, method, score))
+                continue
             uf.union(a, b)
+            ids_by_component[root_a] = ids_a | ids_b
+            ids_by_component.pop(root_b, None)
         elif score >= FUZZY_REVIEW_THRESHOLD:
             possible_links.append((a, b, method, score))
 

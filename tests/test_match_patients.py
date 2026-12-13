@@ -6,6 +6,7 @@ drift-check only proves a code change produces the SAME output as before, not
 that the scoring is CORRECT. These tests pin the actual matching behavior."""
 import uuid
 
+from matching import match_patients
 from matching.match_patients import (
     FUZZY_AUTO_LINK_THRESHOLD,
     FUZZY_REVIEW_THRESHOLD,
@@ -27,6 +28,80 @@ def test_pair_score_same_national_id_is_deterministic_full_match():
     method, score = pair_score(a, b)
     assert method == "deterministic"
     assert score == 1.0
+
+
+def test_pair_score_conflicting_national_ids_are_distinct_despite_matching_other_fields():
+    # Same phone, DOB and name would fuzzy-score 1.0, but two different
+    # national IDs are the strongest signal either record carries. Stage 2
+    # must not override it and merge two distinct people.
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "11111111")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "22222222")
+    method, score = pair_score(a, b)
+    assert method == "distinct"
+    assert score < FUZZY_REVIEW_THRESHOLD
+
+
+def test_match_keeps_conflicting_national_ids_in_separate_clusters(monkeypatch):
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "11111111")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "22222222")
+    monkeypatch.setattr(match_patients, "load_nhif", lambda: [a])
+    monkeypatch.setattr(match_patients, "load_facility_b", lambda: [b])
+    monkeypatch.setattr(match_patients, "load_facility_c", list)
+    monkeypatch.setattr(match_patients, "load_decisions_map", dict)
+
+    result = match_patients.match()
+
+    assert len(result["clusters"]) == 2
+    assert all(len(c["members"]) == 1 for c in result["clusters"])
+    assert result["possible_links"] == []
+
+
+def test_match_keeps_conflicting_ids_apart_when_no_id_record_matches_both(monkeypatch):
+    # A no-id record C fuzzy-matches both A and B, but A and B carry different
+    # national IDs. C may join at most one of them; the other link must not
+    # bridge the two IDs into a single cluster.
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "11111111")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "22222222")
+    c = rec("facility_c", "C1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", None)
+    monkeypatch.setattr(match_patients, "load_nhif", lambda: [a])
+    monkeypatch.setattr(match_patients, "load_facility_b", lambda: [b])
+    monkeypatch.setattr(match_patients, "load_facility_c", lambda: [c])
+    monkeypatch.setattr(match_patients, "load_decisions_map", dict)
+
+    result = match_patients.match()
+
+    person_of = {}
+    for cluster in result["clusters"]:
+        for member in cluster["members"]:
+            person_of[(member["source"], member["key"])] = cluster["person_id"]
+
+    assert person_of[("nhif", "N1")] != person_of[("facility_b", "F1")]
+    # C joins exactly one of the two ID-bearing records, never both.
+    assert person_of[("facility_c", "C1")] in {
+        person_of[("nhif", "N1")], person_of[("facility_b", "F1")],
+    }
+    assert len(result["clusters"]) == 2
+    assert sorted(len(cluster["members"]) for cluster in result["clusters"]) == [1, 2]
+    # The link that could not be applied is surfaced for human review.
+    assert len(result["possible_links"]) == 1
+
+
+def test_match_still_merges_equal_ids_through_no_id_record(monkeypatch):
+    # The conflict guard must not block a no-id record from joining records
+    # that share the same national ID.
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "23456789")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "234-56-789")
+    c = rec("facility_c", "C1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", None)
+    monkeypatch.setattr(match_patients, "load_nhif", lambda: [a])
+    monkeypatch.setattr(match_patients, "load_facility_b", lambda: [b])
+    monkeypatch.setattr(match_patients, "load_facility_c", lambda: [c])
+    monkeypatch.setattr(match_patients, "load_decisions_map", dict)
+
+    result = match_patients.match()
+
+    assert len(result["clusters"]) == 1
+    assert len(result["clusters"][0]["members"]) == 3
+    assert result["possible_links"] == []
 
 
 def test_pair_score_matching_phone_dob_name_is_auto_link():
