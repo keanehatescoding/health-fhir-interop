@@ -6,6 +6,7 @@ drift-check only proves a code change produces the SAME output as before, not
 that the scoring is CORRECT. These tests pin the actual matching behavior."""
 import uuid
 
+from matching import match_patients
 from matching.match_patients import (
     FUZZY_AUTO_LINK_THRESHOLD,
     FUZZY_REVIEW_THRESHOLD,
@@ -27,6 +28,32 @@ def test_pair_score_same_national_id_is_deterministic_full_match():
     method, score = pair_score(a, b)
     assert method == "deterministic"
     assert score == 1.0
+
+
+def test_pair_score_conflicting_national_ids_are_distinct_despite_matching_other_fields():
+    # Same phone, DOB and name would fuzzy-score 1.0, but two different
+    # national IDs are the strongest signal either record carries. Stage 2
+    # must not override it and merge two distinct people.
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "11111111")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "22222222")
+    method, score = pair_score(a, b)
+    assert method == "distinct"
+    assert score < FUZZY_REVIEW_THRESHOLD
+
+
+def test_match_keeps_conflicting_national_ids_in_separate_clusters(monkeypatch):
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "11111111")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "22222222")
+    monkeypatch.setattr(match_patients, "load_nhif", lambda: [a])
+    monkeypatch.setattr(match_patients, "load_facility_b", lambda: [b])
+    monkeypatch.setattr(match_patients, "load_facility_c", list)
+    monkeypatch.setattr(match_patients, "load_decisions_map", dict)
+
+    result = match_patients.match()
+
+    assert len(result["clusters"]) == 2
+    assert all(len(c["members"]) == 1 for c in result["clusters"])
+    assert result["possible_links"] == []
 
 
 def test_pair_score_matching_phone_dob_name_is_auto_link():

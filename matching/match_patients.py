@@ -92,8 +92,14 @@ def load_facility_c():
 
 def pair_score(a: IdentityRecord, b: IdentityRecord):
     """Returns (method, score) for a cross-source pair."""
-    if a.norm_national_id and b.norm_national_id and a.norm_national_id == b.norm_national_id:
-        return "deterministic", 1.0
+    if a.norm_national_id and b.norm_national_id:
+        if a.norm_national_id == b.norm_national_id:
+            return "deterministic", 1.0
+        # Two different national IDs identify two different people. Stage 2
+        # is only for records lacking a national ID; falling through to the
+        # fuzzy score would let a shared phone/DOB/name override the strongest
+        # identifier either source has and auto-merge two distinct people.
+        return "distinct", 0.0
 
     phone_score = 1.0 if a.norm_phone and b.norm_phone and a.norm_phone == b.norm_phone else 0.0
     dob_score = 1.0 if a.norm_dob and b.norm_dob and a.norm_dob == b.norm_dob else 0.0
