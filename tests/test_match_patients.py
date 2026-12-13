@@ -56,6 +56,54 @@ def test_match_keeps_conflicting_national_ids_in_separate_clusters(monkeypatch):
     assert result["possible_links"] == []
 
 
+def test_match_keeps_conflicting_ids_apart_when_no_id_record_matches_both(monkeypatch):
+    # A no-id record C fuzzy-matches both A and B, but A and B carry different
+    # national IDs. C may join at most one of them; the other link must not
+    # bridge the two IDs into a single cluster.
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "11111111")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "22222222")
+    c = rec("facility_c", "C1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", None)
+    monkeypatch.setattr(match_patients, "load_nhif", lambda: [a])
+    monkeypatch.setattr(match_patients, "load_facility_b", lambda: [b])
+    monkeypatch.setattr(match_patients, "load_facility_c", lambda: [c])
+    monkeypatch.setattr(match_patients, "load_decisions_map", dict)
+
+    result = match_patients.match()
+
+    person_of = {}
+    for cluster in result["clusters"]:
+        for member in cluster["members"]:
+            person_of[(member["source"], member["key"])] = cluster["person_id"]
+
+    assert person_of[("nhif", "N1")] != person_of[("facility_b", "F1")]
+    # C joins exactly one of the two ID-bearing records, never both.
+    assert person_of[("facility_c", "C1")] in {
+        person_of[("nhif", "N1")], person_of[("facility_b", "F1")],
+    }
+    assert len(result["clusters"]) == 2
+    assert sorted(len(cluster["members"]) for cluster in result["clusters"]) == [1, 2]
+    # The link that could not be applied is surfaced for human review.
+    assert len(result["possible_links"]) == 1
+
+
+def test_match_still_merges_equal_ids_through_no_id_record(monkeypatch):
+    # The conflict guard must not block a no-id record from joining records
+    # that share the same national ID.
+    a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "23456789")
+    b = rec("facility_b", "F1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", "234-56-789")
+    c = rec("facility_c", "C1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001", None)
+    monkeypatch.setattr(match_patients, "load_nhif", lambda: [a])
+    monkeypatch.setattr(match_patients, "load_facility_b", lambda: [b])
+    monkeypatch.setattr(match_patients, "load_facility_c", lambda: [c])
+    monkeypatch.setattr(match_patients, "load_decisions_map", dict)
+
+    result = match_patients.match()
+
+    assert len(result["clusters"]) == 1
+    assert len(result["clusters"][0]["members"]) == 3
+    assert result["possible_links"] == []
+
+
 def test_pair_score_matching_phone_dob_name_is_auto_link():
     a = rec("nhif", "N1", "Grace Wanjiru Njeri", "1990-05-14", "0722100001")
     b = rec("facility_c", "C1", "Grace Wanjiru", "14/05/1990", "+254722100001")
