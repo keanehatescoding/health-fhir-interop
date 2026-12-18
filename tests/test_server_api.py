@@ -60,6 +60,22 @@ def test_before_view_unknown_person_is_404(client):
     assert resp.status_code == 404
 
 
+def test_after_view_unknown_person_is_404_and_does_not_log_audit(client):
+    resp = client.get(
+        "/api/patients/does-not-exist/after",
+        headers={"X-Demo-Actor": "Data Steward (MPI review)"},
+    )
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "not found"}
+    assert audit_log.get_trail("does-not-exist") == []
+
+
+def test_audit_view_unknown_person_is_404(client):
+    resp = client.get("/api/patients/does-not-exist/audit")
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "not found"}
+
+
 def test_after_view_unifies_identifiers_and_logs_audit_event(client):
     people = client.get("/api/patients").get_json()
     hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
