@@ -38,7 +38,6 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from audit import audit_log
 from matching.rebuild import rebuild
-from matching.review_decisions import load as load_review_decisions
 from matching.review_decisions import save_decision
 from query_api.healthlake_query import apply_consent_filter, get_patient_everything
 
@@ -109,15 +108,6 @@ def load_raw_by_key():
     return raw
 
 
-def _known_historical_person_id(person_id):
-    # Historical merged-away IDs are only those that participated in a recorded
-    # review decision (real cluster IDs from the UI), not arbitrary IDs.
-    for decision in load_review_decisions():
-        if person_id in (decision.get("person_id_a"), decision.get("person_id_b")):
-            return True
-    return False
-
-
 @app.get("/api/patients")
 def list_patients():
     clusters = load_clusters()
@@ -175,15 +165,7 @@ def review_decision():
     clusters_before = load_clusters()
     known_ids = {c["person_id"] for c in clusters_before["clusters"]}
     if person_id_a not in known_ids or person_id_b not in known_ids:
-        existing = next(
-            (d for d in load_review_decisions()
-             if frozenset((d.get("person_id_a"), d.get("person_id_b"))) == frozenset((person_id_a, person_id_b))),
-            None,
-        )
-        # Allow reversal of an approved merge after rebuild removed the original
-        # cluster IDs; reject unrelated unknown IDs.
-        if not (existing and existing.get("decision") == "approve" and decision == "reject"):
-            return jsonify({"error": "not found"}), 404
+        return jsonify({"error": "not found"}), 404
     cluster_a = next((c for c in clusters_before["clusters"] if c["person_id"] == person_id_a), None)
     member_keys = {(m["source"], m["key"]) for m in (cluster_a["members"] if cluster_a else [])}
 
@@ -221,16 +203,9 @@ def patient_after(person_id):
 
 @app.get("/api/patients/<person_id>/audit")
 def patient_audit(person_id):
-    # Check current cluster membership before reading review decisions so a
-    # malformed decisions file cannot break audit access for current patients,
-    # and let cluster-store failures propagate as 500 rather than 404.
-    in_current = any(c["person_id"] == person_id for c in load_clusters()["clusters"])
-    trail = audit_log.get_trail(person_id)
-    if in_current:
-        return jsonify(trail)
-    if trail and _known_historical_person_id(person_id):
-        return jsonify(trail)
-    return jsonify({"error": "not found"}), 404
+    if not any(c["person_id"] == person_id for c in load_clusters()["clusters"]):
+        return jsonify({"error": "not found"}), 404
+    return jsonify(audit_log.get_trail(person_id))
 
 
 @app.get("/api/dashboard")
