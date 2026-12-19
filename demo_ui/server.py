@@ -221,21 +221,14 @@ def patient_after(person_id):
 
 @app.get("/api/patients/<person_id>/audit")
 def patient_audit(person_id):
+    # Check current cluster membership before reading review decisions so a
+    # malformed decisions file cannot break audit access for current patients,
+    # and let cluster-store failures propagate as 500 rather than 404.
+    in_current = any(c["person_id"] == person_id for c in load_clusters()["clusters"])
     trail = audit_log.get_trail(person_id)
-    if not trail:
-        if not any(c["person_id"] == person_id for c in load_clusters()["clusters"]):
-            return jsonify({"error": "not found"}), 404
-        return jsonify(trail)
-
-    # Non-empty trail: do not trust the trail alone. Validate against current
-    # or historical (merged-away) patient identity.
-    if _known_historical_person_id(person_id):
-        return jsonify(trail)
-    try:
-        in_current = any(c["person_id"] == person_id for c in load_clusters()["clusters"])
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
-        in_current = False
     if in_current:
+        return jsonify(trail)
+    if trail and _known_historical_person_id(person_id):
         return jsonify(trail)
     return jsonify({"error": "not found"}), 404
 

@@ -76,6 +76,35 @@ def test_audit_view_unknown_person_is_404(client):
     assert resp.get_json() == {"error": "not found"}
 
 
+def test_audit_view_unknown_person_with_events_is_404(client):
+    audit_log.record_view("does-not-exist", "Data Steward (MPI review)", [])
+    resp = client.get("/api/patients/does-not-exist/audit")
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "not found"}
+
+
+def test_audit_view_current_patient_succeeds_when_decisions_malformed(client, monkeypatch):
+    people = client.get("/api/patients").get_json()
+    hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
+    audit_log.record_view(hero["person_id"], "Data Steward (MPI review)", [])
+
+    def raise_decode_error():
+        raise ValueError("malformed review_decisions.json")
+
+    monkeypatch.setattr(server, "load_review_decisions", raise_decode_error)
+    resp = client.get(f"/api/patients/{hero['person_id']}/audit")
+    assert resp.status_code == 200
+    assert resp.get_json()
+
+
+def test_audit_view_cluster_store_failure_returns_500_not_404(monkeypatch):
+    audit_log.record_view("some-patient", "Data Steward (MPI review)", [])
+    monkeypatch.setattr(server.app, "testing", False)
+    monkeypatch.setattr(server, "load_clusters", lambda: (_ for _ in ()).throw(FileNotFoundError("missing")))
+    resp = server.app.test_client().get("/api/patients/some-patient/audit")
+    assert resp.status_code == 500
+
+
 def test_after_view_unifies_identifiers_and_logs_audit_event(client):
     people = client.get("/api/patients").get_json()
     hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
