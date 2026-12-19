@@ -187,6 +187,10 @@ def review_decision():
 
 @app.get("/api/patients/<person_id>/after")
 def patient_after(person_id):
+    clusters = load_clusters()
+    if not any(c["person_id"] == person_id for c in clusters["clusters"]):
+        return jsonify({"error": "not found"}), 404
+
     actor = request.headers.get("X-Demo-Actor", "Unknown viewer")
     bundle = get_patient_everything(person_id)
     filtered_bundle, withheld = apply_consent_filter(bundle)
@@ -196,7 +200,11 @@ def patient_after(person_id):
 
 @app.get("/api/patients/<person_id>/audit")
 def patient_audit(person_id):
-    return jsonify(audit_log.get_trail(person_id))
+    clusters = load_clusters()
+    trail = audit_log.get_trail(person_id)
+    if not trail and not any(c["person_id"] == person_id for c in clusters["clusters"]):
+        return jsonify({"error": "not found"}), 404
+    return jsonify(trail)
 
 
 @app.get("/api/dashboard")
