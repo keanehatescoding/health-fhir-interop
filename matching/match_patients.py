@@ -22,13 +22,19 @@ Writes: data/patient_clusters.json
 """
 import csv
 import json
+import os
 import pathlib
 import uuid
 from itertools import combinations
 
 from rapidfuzz import fuzz
 
-from matching.normalize import normalize_dob, normalize_name, normalize_national_id, normalize_phone
+from matching.normalize import (
+    normalize_dob,
+    normalize_name,
+    normalize_national_id,
+    normalize_phone,
+)
 from matching.review_decisions import as_map as load_decisions_map
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
@@ -291,7 +297,9 @@ def apply_review_decisions(clusters, possible_links, decisions_map):
 def main():
     result = match()
     out_path = DATA_DIR / "patient_clusters.json"
-    out_path.write_text(json.dumps(result, indent=2))
+    tmp_path = out_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(result, indent=2))
+    os.replace(tmp_path, out_path)
 
     multi = [c for c in result["clusters"] if len(c["members"]) > 1]
     single = [c for c in result["clusters"] if len(c["members"]) == 1]

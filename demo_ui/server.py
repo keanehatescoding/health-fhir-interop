@@ -201,9 +201,10 @@ def patient_after(person_id):
 @app.get("/api/patients/<person_id>/audit")
 def patient_audit(person_id):
     clusters = load_clusters()
-    if not any(c["person_id"] == person_id for c in clusters["clusters"]):
+    trail = audit_log.get_trail(person_id)
+    if not trail and not any(c["person_id"] == person_id for c in clusters["clusters"]):
         return jsonify({"error": "not found"}), 404
-    return jsonify(audit_log.get_trail(person_id))
+    return jsonify(trail)
 
 
 @app.get("/api/dashboard")
