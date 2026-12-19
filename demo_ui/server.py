@@ -175,7 +175,15 @@ def review_decision():
     clusters_before = load_clusters()
     known_ids = {c["person_id"] for c in clusters_before["clusters"]}
     if person_id_a not in known_ids or person_id_b not in known_ids:
-        return jsonify({"error": "not found"}), 404
+        existing = next(
+            (d for d in load_review_decisions()
+             if frozenset((d.get("person_id_a"), d.get("person_id_b"))) == frozenset((person_id_a, person_id_b))),
+            None,
+        )
+        # Allow reversal of an approved merge after rebuild removed the original
+        # cluster IDs; reject unrelated unknown IDs.
+        if not (existing and existing.get("decision") == "approve" and decision == "reject"):
+            return jsonify({"error": "not found"}), 404
     cluster_a = next((c for c in clusters_before["clusters"] if c["person_id"] == person_id_a), None)
     member_keys = {(m["source"], m["key"]) for m in (cluster_a["members"] if cluster_a else [])}
 

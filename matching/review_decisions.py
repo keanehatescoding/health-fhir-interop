@@ -12,6 +12,7 @@ Run standalone for nothing -- this is a library used by match_patients.py
 a rebuild).
 """
 import json
+import os
 import pathlib
 
 DECISIONS_PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "review_decisions.json"
@@ -29,7 +30,9 @@ def save_decision(person_id_a: str, person_id_b: str, decision: str):
     pair = frozenset((person_id_a, person_id_b))
     decisions = [d for d in load() if frozenset((d["person_id_a"], d["person_id_b"])) != pair]
     decisions.append({"person_id_a": person_id_a, "person_id_b": person_id_b, "decision": decision})
-    DECISIONS_PATH.write_text(json.dumps({"decisions": decisions}, indent=2))
+    tmp_path = DECISIONS_PATH.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps({"decisions": decisions}, indent=2))
+    os.replace(tmp_path, DECISIONS_PATH)
 
 
 def as_map():

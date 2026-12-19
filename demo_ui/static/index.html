@@ -210,19 +210,49 @@ async function loadPatients(preferredId) {
 
 picker.addEventListener('change', () => loadPatient(picker.value));
 
+async function fetchJsonState(url, options) {
+  try {
+    const res = await fetch(url, options);
+    if (res.status === 404) return { kind: 'not_found' };
+    if (!res.ok) return { kind: 'error' };
+    return { kind: 'ok', data: await res.json() };
+  } catch (e) {
+    return { kind: 'error' };
+  }
+}
+
 async function loadPatient(personId) {
   const [beforeRes, afterRes] = await Promise.all([
-    fetch(`/api/patients/${personId}/before`).then(r => r.json()).catch(() => ({})),
-    fetch(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }).then(r => r.json()).catch(() => ({})),
+    fetchJsonState(`/api/patients/${personId}/before`),
+    fetchJsonState(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }),
   ]);
-  try { renderBefore(beforeRes); } catch (e) { beforePanel.innerHTML = '<div class="empty">Could not load records</div>'; }
-  try { renderAfter(afterRes); } catch (e) { afterPanel.innerHTML = '<div class="empty">Could not load record</div>'; }
+
+  if (beforeRes.kind === 'ok') {
+    try { renderBefore(beforeRes.data); } catch (e) { beforePanel.innerHTML = '<div class="empty">Could not load records</div>'; }
+  } else if (beforeRes.kind === 'not_found') {
+    reviewBanner.style.display = 'none';
+    beforePanel.innerHTML = '<div class="empty">Patient not found</div>';
+  } else {
+    reviewBanner.style.display = 'none';
+    beforePanel.innerHTML = '<div class="empty">Could not load records</div>';
+  }
+
+  if (afterRes.kind === 'ok') {
+    try { renderAfter(afterRes.data); } catch (e) { afterPanel.innerHTML = '<div class="empty">Could not load record</div>'; }
+  } else if (afterRes.kind === 'not_found') {
+    afterPanel.innerHTML = '<div class="empty">Patient not found</div>';
+  } else {
+    afterPanel.innerHTML = '<div class="empty">Could not load record</div>';
+  }
+
   // fetched after before/after so it picks up the "viewed" event they just caused
-  try {
-    const auditRes = await fetch(`/api/patients/${personId}/audit`).then(r => r.json());
-    renderAudit(Array.isArray(auditRes) ? auditRes : []);
-  } catch (e) {
-    renderAudit([]);
+  const auditRes = await fetchJsonState(`/api/patients/${personId}/audit`);
+  if (auditRes.kind === 'ok') {
+    renderAudit(Array.isArray(auditRes.data) ? auditRes.data : []);
+  } else if (auditRes.kind === 'not_found') {
+    auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">Patient not found</div>';
+  } else {
+    auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">Could not load audit trail</div>';
   }
 }
 
