@@ -24,6 +24,8 @@ import csv
 import json
 import os
 import pathlib
+import shutil
+import tempfile
 import uuid
 from itertools import combinations
 
@@ -297,9 +299,17 @@ def apply_review_decisions(clusters, possible_links, decisions_map):
 def main():
     result = match()
     out_path = DATA_DIR / "patient_clusters.json"
-    tmp_path = out_path.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(result, indent=2))
-    os.replace(tmp_path, out_path)
+    fd, tmp_name = tempfile.mkstemp(dir=out_path.parent, suffix=".json.tmp")
+    tmp_path = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(result, indent=2))
+        if out_path.exists():
+            shutil.copymode(out_path, tmp_path)
+        os.replace(tmp_path, out_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     multi = [c for c in result["clusters"] if len(c["members"]) > 1]
     single = [c for c in result["clusters"] if len(c["members"]) == 1]

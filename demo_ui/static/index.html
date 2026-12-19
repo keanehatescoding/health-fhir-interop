@@ -212,14 +212,18 @@ picker.addEventListener('change', () => loadPatient(picker.value));
 
 async function loadPatient(personId) {
   const [beforeRes, afterRes] = await Promise.all([
-    fetch(`/api/patients/${personId}/before`).then(r => r.json()),
-    fetch(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }).then(r => r.json()),
+    fetch(`/api/patients/${personId}/before`).then(r => r.json()).catch(() => ({})),
+    fetch(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }).then(r => r.json()).catch(() => ({})),
   ]);
-  renderBefore(beforeRes);
-  renderAfter(afterRes);
+  try { renderBefore(beforeRes); } catch (e) { beforePanel.innerHTML = '<div class="empty">Could not load records</div>'; }
+  try { renderAfter(afterRes); } catch (e) { afterPanel.innerHTML = '<div class="empty">Could not load record</div>'; }
   // fetched after before/after so it picks up the "viewed" event they just caused
-  const auditRes = await fetch(`/api/patients/${personId}/audit`).then(r => r.json());
-  renderAudit(auditRes);
+  try {
+    const auditRes = await fetch(`/api/patients/${personId}/audit`).then(r => r.json());
+    renderAudit(Array.isArray(auditRes) ? auditRes : []);
+  } catch (e) {
+    renderAudit([]);
+  }
 }
 
 async function decideReview(personIdA, personIdB, decision) {
@@ -254,8 +258,14 @@ function renderAudit(events) {
 }
 
 function renderBefore(data) {
+  if (data.error) {
+    reviewBanner.style.display = 'none';
+    beforePanel.innerHTML = '<div class="empty">Patient not found</div>';
+    return;
+  }
   const pending = data.possible_links || [];
   const reviewed = data.reviewed_links || [];
+  const records = data.records || [];
 
   if (pending.length || reviewed.length) {
     reviewBanner.style.display = 'block';
@@ -276,7 +286,8 @@ function renderBefore(data) {
     reviewBanner.style.display = 'none';
   }
 
-  beforePanel.innerHTML = data.records.map(rec => {
+  if (data.error) { beforePanel.innerHTML = '<div class="empty">Patient not found</div>'; return; }
+  beforePanel.innerHTML = records.map(rec => {
     const idFields = Object.entries(rec.identity).filter(([k]) => k !== 'name' && k !== 'full_name' && k !== 'dob' && k !== 'phone');
     const badges = idFields.map(([k, v]) => v ? `<span class="id-badge mismatch">${k}: ${v}</span>` : '').join('');
     const consentClass = rec.consent === 'permit' ? 'consent-permit' : 'consent-deny';
@@ -296,8 +307,8 @@ function renderBefore(data) {
 }
 
 function renderAfter({ bundle, withheld }) {
-  const resources = (bundle.entry || []).map(e => e.resource);
-  const patient = resources.find(r => r.resourceType === 'Patient');
+  if (!bundle) { afterPanel.innerHTML = '<div class="empty">Patient not found</div>'; return; }
+  const resources = (bundle.entry || []).map(e => e.resource);  const patient = resources.find(r => r.resourceType === 'Patient');
   if (!patient) { afterPanel.innerHTML = '<div class="empty">No unified record yet</div>'; return; }
 
   const idBadges = (patient.identifier || []).map(i =>

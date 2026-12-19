@@ -38,6 +38,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from audit import audit_log
 from matching.rebuild import rebuild
+from matching.review_decisions import load as load_review_decisions
 from matching.review_decisions import save_decision
 from query_api.healthlake_query import apply_consent_filter, get_patient_everything
 
@@ -108,6 +109,15 @@ def load_raw_by_key():
     return raw
 
 
+def _known_historical_person_id(person_id):
+    # Historical merged-away IDs are only those that participated in a recorded
+    # review decision (real cluster IDs from the UI), not arbitrary IDs.
+    for decision in load_review_decisions():
+        if person_id in (decision.get("person_id_a"), decision.get("person_id_b")):
+            return True
+    return False
+
+
 @app.get("/api/patients")
 def list_patients():
     clusters = load_clusters()
@@ -163,6 +173,9 @@ def review_decision():
     # figure out where person_id_a's records end up after the merge, so the
     # frontend can reselect the right (possibly new, merged) person_id
     clusters_before = load_clusters()
+    known_ids = {c["person_id"] for c in clusters_before["clusters"]}
+    if person_id_a not in known_ids or person_id_b not in known_ids:
+        return jsonify({"error": "not found"}), 404
     cluster_a = next((c for c in clusters_before["clusters"] if c["person_id"] == person_id_a), None)
     member_keys = {(m["source"], m["key"]) for m in (cluster_a["members"] if cluster_a else [])}
 
@@ -200,11 +213,23 @@ def patient_after(person_id):
 
 @app.get("/api/patients/<person_id>/audit")
 def patient_audit(person_id):
-    clusters = load_clusters()
     trail = audit_log.get_trail(person_id)
-    if not trail and not any(c["person_id"] == person_id for c in clusters["clusters"]):
-        return jsonify({"error": "not found"}), 404
-    return jsonify(trail)
+    if not trail:
+        if not any(c["person_id"] == person_id for c in load_clusters()["clusters"]):
+            return jsonify({"error": "not found"}), 404
+        return jsonify(trail)
+
+    # Non-empty trail: do not trust the trail alone. Validate against current
+    # or historical (merged-away) patient identity.
+    if _known_historical_person_id(person_id):
+        return jsonify(trail)
+    try:
+        in_current = any(c["person_id"] == person_id for c in load_clusters()["clusters"])
+    except (FileNotFoundError, json.JSONDecodeError, KeyError):
+        in_current = False
+    if in_current:
+        return jsonify(trail)
+    return jsonify({"error": "not found"}), 404
 
 
 @app.get("/api/dashboard")
