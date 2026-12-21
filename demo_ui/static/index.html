@@ -210,15 +210,35 @@ async function loadPatients(preferredId) {
 
 picker.addEventListener('change', () => loadPatient(picker.value));
 
+// Resolves to the parsed body, or null on a non-2xx (e.g. 404 for a person_id
+// that a concurrent review decision just merged away).
+const fetchJsonOrNull = (url, opts) => fetch(url, opts).then(r => (r.ok ? r.json() : null));
+
+function renderPatientUnavailable() {
+  const msg = '<div class="empty">This patient record is no longer available &mdash; it may have just been merged. Pick a patient from the list again.</div>';
+  beforePanel.innerHTML = msg;
+  afterPanel.innerHTML = msg;
+  auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3>' + msg;
+}
+
+// Bumped on every loadPatient call so a slow response for a previous
+// selection never overwrites the panels for the current one.
+let patientLoadSeq = 0;
+
 async function loadPatient(personId) {
+  const seq = ++patientLoadSeq;
   const [beforeRes, afterRes] = await Promise.all([
-    fetch(`/api/patients/${personId}/before`).then(r => r.json()),
-    fetch(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }).then(r => r.json()),
+    fetchJsonOrNull(`/api/patients/${personId}/before`),
+    fetchJsonOrNull(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }),
   ]);
+  if (seq !== patientLoadSeq) return;
+  if (!beforeRes || !afterRes) { renderPatientUnavailable(); return; }
   renderBefore(beforeRes);
   renderAfter(afterRes);
   // fetched after before/after so it picks up the "viewed" event they just caused
-  const auditRes = await fetch(`/api/patients/${personId}/audit`).then(r => r.json());
+  const auditRes = await fetchJsonOrNull(`/api/patients/${personId}/audit`);
+  if (seq !== patientLoadSeq) return;
+  if (!auditRes) { renderPatientUnavailable(); return; }
   renderAudit(auditRes);
 }
 

@@ -163,9 +163,6 @@ def review_decision():
     # figure out where person_id_a's records end up after the merge, so the
     # frontend can reselect the right (possibly new, merged) person_id
     clusters_before = load_clusters()
-    known_ids = {c["person_id"] for c in clusters_before["clusters"]}
-    if person_id_a not in known_ids or person_id_b not in known_ids:
-        return jsonify({"error": "not found"}), 404
     cluster_a = next((c for c in clusters_before["clusters"] if c["person_id"] == person_id_a), None)
     member_keys = {(m["source"], m["key"]) for m in (cluster_a["members"] if cluster_a else [])}
 
