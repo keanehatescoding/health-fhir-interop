@@ -214,11 +214,23 @@ picker.addEventListener('change', () => loadPatient(picker.value));
 // that a concurrent review decision just merged away).
 const fetchJsonOrNull = (url, opts) => fetch(url, opts).then(r => (r.ok ? r.json() : null));
 
-function renderPatientUnavailable() {
-  const msg = '<div class="empty">This patient record is no longer available &mdash; it may have just been merged. Pick a patient from the list again.</div>';
-  beforePanel.innerHTML = msg;
-  afterPanel.innerHTML = msg;
-  auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3>' + msg;
+const PATIENT_UNAVAILABLE = 'This patient record is no longer available &mdash; it may have just been merged. Pick a patient from the list again.';
+const PATIENT_LOAD_ERROR = 'This patient record could not be loaded. Check the connection, then pick the patient again.';
+
+// Replaces everything shown for the previous selection, including its review
+// banner, whose approve/reject buttons would otherwise still post that pair.
+function renderPatientMessage(msg) {
+  const html = `<div class="empty">${msg}</div>`;
+  reviewBanner.style.display = 'none';
+  reviewBanner.innerHTML = '';
+  beforePanel.innerHTML = html;
+  afterPanel.innerHTML = html;
+  auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3>' + html;
+}
+
+// Only the audit panel: the clinical panels already loaded for this patient stay.
+function renderAuditUnavailable() {
+  auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">The access history could not be loaded.</div>';
 }
 
 // Bumped on every loadPatient call so a slow response for a previous
@@ -227,18 +239,26 @@ let patientLoadSeq = 0;
 
 async function loadPatient(personId) {
   const seq = ++patientLoadSeq;
-  const [beforeRes, afterRes] = await Promise.all([
-    fetchJsonOrNull(`/api/patients/${personId}/before`),
-    fetchJsonOrNull(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }),
-  ]);
-  if (seq !== patientLoadSeq) return;
-  if (!beforeRes || !afterRes) { renderPatientUnavailable(); return; }
+  const isCurrent = () => seq === patientLoadSeq;
+  let beforeRes, afterRes;
+  try {
+    [beforeRes, afterRes] = await Promise.all([
+      fetchJsonOrNull(`/api/patients/${personId}/before`),
+      fetchJsonOrNull(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }),
+    ]);
+  } catch (err) {
+    // network failure or a body that isn't JSON -- not the same as a 404
+    if (isCurrent()) renderPatientMessage(PATIENT_LOAD_ERROR);
+    return;
+  }
+  if (!isCurrent()) return;
+  if (!beforeRes || !afterRes) { renderPatientMessage(PATIENT_UNAVAILABLE); return; }
   renderBefore(beforeRes);
   renderAfter(afterRes);
   // fetched after before/after so it picks up the "viewed" event they just caused
-  const auditRes = await fetchJsonOrNull(`/api/patients/${personId}/audit`);
-  if (seq !== patientLoadSeq) return;
-  if (!auditRes) { renderPatientUnavailable(); return; }
+  const auditRes = await fetchJsonOrNull(`/api/patients/${personId}/audit`).catch(() => null);
+  if (!isCurrent()) return;
+  if (!auditRes) { renderAuditUnavailable(); return; }
   renderAudit(auditRes);
 }
 

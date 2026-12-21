@@ -67,7 +67,9 @@ def test_after_view_unknown_person_is_404_and_does_not_log_audit(client):
     )
     assert resp.status_code == 404
     assert resp.get_json() == {"error": "not found"}
-    assert audit_log.get_trail("does-not-exist") == []
+    # the whole isolated log, not just this ID's trail: no event under any ID
+    log = audit_log.AUDIT_LOG_PATH
+    assert not log.exists() or log.read_text().strip() == ""
 
 
 def test_audit_view_unknown_person_is_404(client):
