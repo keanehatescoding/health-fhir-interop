@@ -304,6 +304,12 @@ async function decideReview(personIdA, personIdB, decision) {
   await loadPatients(result.person_id);
 }
 
+// For text that didn't come from our own pipeline output -- notably the audit
+// actor, which is whatever X-Demo-Actor header a client sent, stored verbatim.
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function renderAudit(events) {
   if (!events.length) {
     auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">No recorded access yet</div>';
@@ -318,8 +324,8 @@ function renderAudit(events) {
     return `<div class="audit-row">
       <span class="audit-time">${time}</span>
       <span class="audit-action-badge ${kind}">${label}</span>
-      <span class="audit-actor">${actor}</span>
-      <span class="audit-desc">${entity.description || ''}</span>
+      <span class="audit-actor">${escapeHtml(actor)}</span>
+      <span class="audit-desc">${escapeHtml(entity.description || '')}</span>
     </div>`;
   }).join('');
   auditPanel.innerHTML = `<h3>Access &amp; Audit Trail</h3>${rows}`;
@@ -387,7 +393,7 @@ function renderAfter({ bundle, withheld, role_hidden }) {
   ).join('');
 
   const roleHiddenHtml = (role_hidden || []).map(h =>
-    `<div class="role-hidden-notice">&#128065; ${h.count} ${h.resource_type} record${h.count > 1 ? 's' : ''} hidden &mdash; outside ${actorPicker.value}'s role scope.</div>`
+    `<div class="role-hidden-notice">&#128065; ${h.count} ${h.resource_type} record${h.count > 1 ? 's' : ''} hidden &mdash; outside ${escapeHtml(actorPicker.value)}'s role scope.</div>`
   ).join('');
 
   const familyHistory = resources.filter(r => r.resourceType === 'FamilyMemberHistory');
@@ -415,13 +421,24 @@ function renderAfter({ bundle, withheld, role_hidden }) {
     ${riskHtml}
   </div>` : '';
 
+  // An Encounter is normally represented by what was recorded at it: the
+  // Conditions/Observations that reference it, or (Claims carry no encounter
+  // reference) a Claim from the same source on the same day. It's only listed
+  // itself when nothing visible represents it -- e.g. role scope hid those
+  // details -- so the visit still shows.
+  const referencedEncounters = new Set(resources.map(r => r.encounter && r.encounter.reference).filter(Boolean));
+  const claimedVisits = new Set(resources.filter(r => r.resourceType === 'Claim')
+    .map(r => `${r.meta && r.meta.source}|${r.created}`));
+  const representsVisit = r => referencedEncounters.has(`Encounter/${r.id}`)
+    || claimedVisits.has(`${r.meta && r.meta.source}|${r.period && r.period.start}`);
   const timeline = resources
-    // Encounter/Consent/FamilyMemberHistory/RiskAssessment carry no info
-    // beyond what's already shown elsewhere (consent badges, family card).
-    .filter(r => !['Patient', 'Encounter', 'Consent', 'FamilyMemberHistory', 'RiskAssessment'].includes(r.resourceType))
+    // Consent/FamilyMemberHistory/RiskAssessment carry no info beyond what's
+    // already shown elsewhere (consent badges, family card).
+    .filter(r => !['Patient', 'Consent', 'FamilyMemberHistory', 'RiskAssessment'].includes(r.resourceType))
+    .filter(r => r.resourceType !== 'Encounter' || !representsVisit(r))
     .map(r => {
       let date = (r.period && r.period.start) || r.created || r.recordedDate || r.effectiveDateTime || '';
-      let label = (r.code && r.code.text) || r.resourceType;
+      let label = (r.code && r.code.text) || (r.resourceType === 'Encounter' ? 'Visit' : r.resourceType);
       let detail = '';
       if (r.resourceType === 'Observation') detail = r.valueString || '';
       if (r.resourceType === 'Claim') detail = `KES ${r.total.value} claim`;
