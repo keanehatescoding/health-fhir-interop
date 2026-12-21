@@ -163,3 +163,41 @@ def test_dashboard_risk_breakdown_covers_all_four_risk_rules(client):
         "Coronary artery disease",
     }
     assert sum(r["count"] for r in d["risk_breakdown"]) >= d["risk_flagged_people"]
+
+
+def test_after_view_scoped_role_hides_out_of_scope_types_and_audits_it(client):
+    people = client.get("/api/patients").get_json()
+    hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
+    d = client.get(
+        f"/api/patients/{hero['person_id']}/after",
+        headers={"X-Demo-Actor": "NHIF Claims Officer"},
+    ).get_json()
+
+    kept_types = {e["resource"]["resourceType"] for e in d["bundle"]["entry"]}
+    assert kept_types <= {"Patient", "Consent", "Encounter", "Claim"}
+    assert {"Patient", "Encounter", "Claim"} <= kept_types
+    hidden_types = {h["resource_type"] for h in d["role_hidden"]}
+    assert "Condition" in hidden_types
+    assert not hidden_types & kept_types
+
+    trail = audit_log.get_trail(hero["person_id"])
+    assert any("NHIF Claims Officer's role scope" in e["entity"][0]["description"] for e in trail)
+
+
+def test_after_view_unknown_actor_sees_only_patient_and_consent(client):
+    people = client.get("/api/patients").get_json()
+    hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
+    d = client.get(f"/api/patients/{hero['person_id']}/after").get_json()
+
+    assert {e["resource"]["resourceType"] for e in d["bundle"]["entry"]} == {"Patient", "Consent"}
+
+
+def test_after_view_unrestricted_role_hides_nothing(client):
+    people = client.get("/api/patients").get_json()
+    hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
+    d = client.get(
+        f"/api/patients/{hero['person_id']}/after",
+        headers={"X-Demo-Actor": "Data Steward (MPI review)"},
+    ).get_json()
+
+    assert d["role_hidden"] == []
