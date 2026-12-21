@@ -8,8 +8,10 @@ Serves:
                                      or already-reviewed "possible match" links
   GET  /api/patients/<id>/after  -> the unified timeline from the query layer
                                      (query_api.healthlake_query), mock or real
-                                     depending on HEALTHLAKE_MODE; also logs a
-                                     FHIR AuditEvent for this view
+                                     depending on HEALTHLAKE_MODE; filtered by
+                                     both patient consent and the viewing
+                                     actor's role scope (query_api.ROLE_SCOPES);
+                                     also logs a FHIR AuditEvent for this view
   GET  /api/patients/<id>/audit  -> that person's audit trail (who viewed the
                                      unified record and when, plus any review
                                      decisions made about them)
@@ -39,7 +41,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from audit import audit_log
 from matching.rebuild import rebuild
 from matching.review_decisions import save_decision
-from query_api.healthlake_query import apply_consent_filter, get_patient_everything
+from query_api.healthlake_query import apply_consent_filter, apply_role_filter, get_patient_everything
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -193,9 +195,10 @@ def patient_after(person_id):
 
     actor = request.headers.get("X-Demo-Actor", "Unknown viewer")
     bundle = get_patient_everything(person_id)
-    filtered_bundle, withheld = apply_consent_filter(bundle)
-    audit_log.record_view(person_id, actor, withheld)
-    return jsonify({"bundle": filtered_bundle, "withheld": withheld})
+    consent_filtered, withheld = apply_consent_filter(bundle)
+    role_filtered, role_hidden = apply_role_filter(consent_filtered, actor)
+    audit_log.record_view(person_id, actor, withheld, role_hidden)
+    return jsonify({"bundle": role_filtered, "withheld": withheld, "role_hidden": role_hidden})
 
 
 @app.get("/api/patients/<person_id>/audit")

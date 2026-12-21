@@ -38,6 +38,8 @@
   .id-badge.consent-permit { background: #ecfdf5; color: var(--after); font-family: inherit; }
   .id-badge.consent-deny { background: var(--review-bg); color: var(--review); font-family: inherit; font-weight: 600; }
   .withheld-notice { background: var(--review-bg); color: var(--review); border: 1px solid var(--review); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+  .role-hidden-notice { background: #eff6ff; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+  .role-scope-bar { padding: 8px 28px; background: #eff6ff; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--accent); }
   .family-card { border-color: #d8b4fe; }
   .risk-item { border-left: 3px solid var(--border); padding: 6px 0 6px 12px; margin: 8px 0; font-size: 13px; }
   .risk-outcome { font-weight: 600; display: flex; align-items: center; gap: 8px; }
@@ -103,6 +105,7 @@
     <select id="patient-picker"></select>
   </div>
 </header>
+<div class="role-scope-bar" id="role-scope-bar"></div>
 <main>
   <div id="patient-view">
     <div class="review-banner" id="review-banner"></div>
@@ -145,8 +148,29 @@ const viewToggle = document.getElementById('view-toggle');
 const dashStats = document.getElementById('dash-stats');
 const dashDenials = document.getElementById('dash-denials');
 const dashRisk = document.getElementById('dash-risk');
+const roleScopeBar = document.getElementById('role-scope-bar');
 
-actorPicker.addEventListener('change', () => { if (picker.value) loadPatient(picker.value); });
+// Mirrors query_api.healthlake_query.ROLE_SCOPES -- display-only, the
+// server is the actual enforcement point. null = unrestricted.
+const ROLE_SCOPES = {
+  'Data Steward (MPI review)': null,
+  'NHIF Claims Officer': ['Encounter', 'Claim'],
+  'Facility B Physician': ['Encounter', 'Condition', 'Observation', 'FamilyMemberHistory', 'RiskAssessment'],
+  'Facility C Nurse': ['Encounter', 'Condition', 'Observation'],
+};
+
+function renderRoleScopeBar() {
+  const scope = ROLE_SCOPES[actorPicker.value];
+  roleScopeBar.textContent = scope
+    ? `Role scope: sees Patient, Consent, ${scope.join(', ')} — everything else is hidden, regardless of consent.`
+    : `Role scope: unrestricted — full access for identity-match review.`;
+}
+
+actorPicker.addEventListener('change', () => {
+  renderRoleScopeBar();
+  if (picker.value) loadPatient(picker.value);
+});
+renderRoleScopeBar();
 
 viewToggle.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-view]');
@@ -343,7 +367,7 @@ function renderBefore(data) {
   }).join('') || '<div class="empty">No records</div>';
 }
 
-function renderAfter({ bundle, withheld }) {
+function renderAfter({ bundle, withheld, role_hidden }) {
   const resources = (bundle.entry || []).map(e => e.resource);
   const patient = resources.find(r => r.resourceType === 'Patient');
   if (!patient) { afterPanel.innerHTML = '<div class="empty">No unified record yet</div>'; return; }
@@ -360,6 +384,10 @@ function renderAfter({ bundle, withheld }) {
 
   const withheldHtml = (withheld || []).map(w =>
     `<div class="withheld-notice">&#128274; ${w.count} record${w.count > 1 ? 's' : ''} from ${w.organization} withheld &mdash; patient did not consent to sharing this source.</div>`
+  ).join('');
+
+  const roleHiddenHtml = (role_hidden || []).map(h =>
+    `<div class="role-hidden-notice">&#128065; ${h.count} ${h.resource_type} record${h.count > 1 ? 's' : ''} hidden &mdash; outside ${actorPicker.value}'s role scope.</div>`
   ).join('');
 
   const familyHistory = resources.filter(r => r.resourceType === 'FamilyMemberHistory');
@@ -413,6 +441,7 @@ function renderAfter({ bundle, withheld }) {
     <div class="field-row"><b>Consent per source:</b></div>
     <div>${consentBadges}</div>
     ${withheldHtml}
+    ${roleHiddenHtml}
     ${timelineHtml || '<div class="empty">No linked clinical events</div>'}
   </div>
   ${familyCardHtml}`;

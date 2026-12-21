@@ -16,7 +16,10 @@ data/fhir_ready/ and is not picked up by matching/validate_bundles.py.
 There's no real auth in this demo, so "who" is whatever actor the UI's
 "Viewing as" selector sends in the X-Demo-Actor header -- good enough to
 demonstrate that access is attributable and auditable, not a real identity
-provider integration.
+provider integration. That same actor now also drives role-based access
+control (query_api.healthlake_query.ROLE_SCOPES) -- record_view's
+role_hidden argument logs what a role-scoped viewer *couldn't* see, same
+idea as the existing consent-withheld note.
 """
 import json
 import pathlib
@@ -53,11 +56,14 @@ def _build_event(action, interaction, actor, patient_ids, description):
     }
 
 
-def record_view(patient_id, actor, withheld):
+def record_view(patient_id, actor, withheld, role_hidden=None):
     description = "Viewed unified record"
     if withheld:
         gaps = "; ".join(f"{w['count']} from {w['organization']} withheld (no consent)" for w in withheld)
         description += f" — {gaps}"
+    if role_hidden:
+        types = ", ".join(f"{h['count']} {h['resource_type']}" for h in role_hidden)
+        description += f" — {types} hidden (outside {actor}'s role scope)"
     event = _build_event("R", "read", actor, [patient_id], description)
     _append(event)
     return event
