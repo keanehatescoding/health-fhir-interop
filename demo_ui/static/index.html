@@ -210,9 +210,15 @@ async function loadPatients(preferredId) {
 
 picker.addEventListener('change', () => loadPatient(picker.value));
 
-// Resolves to the parsed body, or null on a non-2xx (e.g. 404 for a person_id
-// that a concurrent review decision just merged away).
-const fetchJsonOrNull = (url, opts) => fetch(url, opts).then(r => (r.ok ? r.json() : null));
+// Resolves to the parsed body, or null on a 404 (e.g. a person_id that a
+// concurrent review decision just merged away). Any other error status
+// rejects: a 500 doesn't mean the patient is gone, so it takes the load-error
+// path rather than the "no longer available" one.
+const fetchJsonOrNull = (url, opts) => fetch(url, opts).then(r => {
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`${url} returned HTTP ${r.status}`);
+  return r.json();
+});
 
 const PATIENT_UNAVAILABLE = 'This patient record is no longer available &mdash; it may have just been merged. Pick a patient from the list again.';
 const PATIENT_LOAD_ERROR = 'This patient record could not be loaded. Check the connection, then pick the patient again.';
