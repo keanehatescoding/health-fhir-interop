@@ -33,6 +33,19 @@ def test_record_view_description_omits_withheld_note_when_nothing_withheld():
     assert "withheld" not in event["entity"][0]["description"]
 
 
+def test_record_view_description_mentions_role_hidden_types():
+    role_hidden = [{"resource_type": "Condition", "count": 2}, {"resource_type": "Observation", "count": 5}]
+    event = audit_log.record_view("p1", "NHIF Claims Officer", [], role_hidden)
+    description = event["entity"][0]["description"]
+    assert "2 Condition, 5 Observation hidden" in description
+    assert "NHIF Claims Officer's role scope" in description
+
+
+def test_record_view_description_omits_role_note_when_nothing_role_hidden():
+    event = audit_log.record_view("p1", "Data Steward (MPI review)", [], [])
+    assert "role scope" not in event["entity"][0]["description"]
+
+
 def test_record_review_decision_logs_update_action_for_both_patients():
     event = audit_log.record_review_decision(["p1", "p2"], "Data Steward (MPI review)", "approve")
     assert event["action"] == "U"
