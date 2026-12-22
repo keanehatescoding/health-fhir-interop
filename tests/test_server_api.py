@@ -60,6 +60,39 @@ def test_before_view_unknown_person_is_404(client):
     assert resp.status_code == 404
 
 
+def test_after_view_unknown_person_is_404_and_does_not_log_audit(client):
+    resp = client.get(
+        "/api/patients/does-not-exist/after",
+        headers={"X-Demo-Actor": "Data Steward (MPI review)"},
+    )
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "not found"}
+    # the whole isolated log, not just this ID's trail: no event under any ID
+    log = audit_log.AUDIT_LOG_PATH
+    assert not log.exists() or log.read_text().strip() == ""
+
+
+def test_audit_view_unknown_person_is_404(client):
+    resp = client.get("/api/patients/does-not-exist/audit")
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "not found"}
+
+
+def test_audit_view_unknown_person_with_events_is_404(client):
+    audit_log.record_view("does-not-exist", "Data Steward (MPI review)", [])
+    resp = client.get("/api/patients/does-not-exist/audit")
+    assert resp.status_code == 404
+    assert resp.get_json() == {"error": "not found"}
+
+
+def test_audit_view_cluster_store_failure_returns_500_not_404(monkeypatch):
+    audit_log.record_view("some-patient", "Data Steward (MPI review)", [])
+    monkeypatch.setattr(server.app, "testing", False)
+    monkeypatch.setattr(server, "load_clusters", lambda: (_ for _ in ()).throw(FileNotFoundError("missing")))
+    resp = server.app.test_client().get("/api/patients/some-patient/audit")
+    assert resp.status_code == 500
+
+
 def test_after_view_unifies_identifiers_and_logs_audit_event(client):
     people = client.get("/api/patients").get_json()
     hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")
