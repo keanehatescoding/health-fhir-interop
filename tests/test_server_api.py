@@ -93,6 +93,34 @@ def test_audit_view_cluster_store_failure_returns_500_not_404(monkeypatch):
     assert resp.status_code == 500
 
 
+def test_audit_view_keeps_history_reachable_after_merge(client, monkeypatch):
+    clusters = server.load_clusters()
+    clusters = {
+        **clusters,
+        "clusters": clusters["clusters"] + [{"person_id": "p_new", "members": []}],
+        "merge_history": {"p_old_a": "p_new", "p_old_b": "p_new"},
+    }
+    monkeypatch.setattr(server, "load_clusters", lambda: clusters)
+
+    audit_log.record_view("p_old_a", "Data Steward (MPI review)", [])
+    audit_log.record_view("p_old_b", "Facility B Physician", [])
+    audit_log.record_view("p_new", "NHIF Claims Officer", [])
+    audit_log.record_review_decision(
+        ["p_old_a", "p_old_b", "p_new"], "Data Steward (MPI review)", "approve"
+    )
+
+    trail = client.get("/api/patients/p_new/audit").get_json()
+    refs = {ref for e in trail for ref in (ent["what"]["reference"] for ent in e["entity"])}
+    assert "Patient/p_old_a" in refs
+    assert "Patient/p_old_b" in refs
+    assert "Patient/p_new" in refs
+
+    for old_id in ("p_old_a", "p_old_b"):
+        resp = client.get(f"/api/patients/{old_id}/audit")
+        assert resp.status_code == 200
+        assert len(resp.get_json()) == len(trail)
+
+
 def test_after_view_unifies_identifiers_and_logs_audit_event(client):
     people = client.get("/api/patients").get_json()
     hero = next(p for p in people if p["display_name"] == "Grace Wanjiru Njeri")

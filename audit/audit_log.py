@@ -75,15 +75,19 @@ def _append(event):
         f.write(json.dumps(event) + "\n")
 
 
-def get_trail(patient_id):
+def get_trail(patient_id, *, also_match=None):
     if not AUDIT_LOG_PATH.exists():
         return []
+    patient_ids = {patient_id}
+    if also_match:
+        patient_ids.update(also_match)
+    refs = {f"Patient/{pid}" for pid in patient_ids}
     events = []
     for line in AUDIT_LOG_PATH.read_text().splitlines():
         if not line.strip():
             continue
         event = json.loads(line)
-        if any(e["what"]["reference"] == f"Patient/{patient_id}" for e in event.get("entity", [])):
+        if any(e["what"]["reference"] in refs for e in event.get("entity", [])):
             events.append(event)
     events.sort(key=lambda e: e["recorded"], reverse=True)
     return events

@@ -54,6 +54,28 @@ def load_clusters():
     return json.loads((DATA_DIR / "patient_clusters.json").read_text())
 
 
+def _audit_equivalence_ids(person_id, clusters_data):
+    """Return (is_known, ids) for audit lookup.
+
+    A person_id is known if it is a current cluster or a predecessor that was
+    merged into a current cluster (recorded in merge_history). Predecessors are
+    kept reachable so audit history survives merges, but arbitrary unknown IDs
+    remain unknown even if they happen to appear in the audit log.
+    """
+    current_ids = {c["person_id"] for c in clusters_data["clusters"]}
+    merge_history = clusters_data.get("merge_history", {})
+    if person_id in current_ids:
+        ids = {person_id}
+        ids.update(old for old, final in merge_history.items() if final == person_id)
+        return True, ids
+    final = merge_history.get(person_id)
+    if final is not None:
+        ids = {final}
+        ids.update(old for old, mapped in merge_history.items() if mapped == final)
+        return True, ids
+    return False, {person_id}
+
+
 def load_fhir(resource_type):
     path = FHIR_READY_DIR / f"{resource_type}.ndjson"
     if not path.exists():
@@ -200,9 +222,11 @@ def patient_after(person_id):
 
 @app.get("/api/patients/<person_id>/audit")
 def patient_audit(person_id):
-    if not any(c["person_id"] == person_id for c in load_clusters()["clusters"]):
+    clusters_data = load_clusters()
+    known, ids = _audit_equivalence_ids(person_id, clusters_data)
+    if not known:
         return jsonify({"error": "not found"}), 404
-    return jsonify(audit_log.get_trail(person_id))
+    return jsonify(audit_log.get_trail(person_id, also_match=ids))
 
 
 @app.get("/api/dashboard")

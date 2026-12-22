@@ -147,7 +147,7 @@ def test_apply_review_decisions_approve_merges_clusters():
               "record_b": "facility_c:C1", "method": "fuzzy", "score": 0.6}]
     decisions = {frozenset(("p1", "p2")): "approve"}
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     assert remaining == []
     assert reviewed == []
@@ -162,7 +162,7 @@ def test_apply_review_decisions_reject_moves_link_to_reviewed_not_remaining():
               "record_b": "facility_c:C1", "method": "fuzzy", "score": 0.6}]
     decisions = {frozenset(("p1", "p2")): "reject"}
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     assert remaining == []
     assert len(reviewed) == 1
@@ -175,7 +175,7 @@ def test_apply_review_decisions_no_decision_stays_pending():
     links = [{"person_id_a": "p1", "person_id_b": "p2", "record_a": "nhif:N1",
               "record_b": "facility_c:C1", "method": "fuzzy", "score": 0.6}]
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, {})
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, {})
 
     assert remaining == links
     assert reviewed == []
@@ -206,7 +206,7 @@ def test_apply_review_decisions_finds_decision_saved_under_intermediate_canonica
         frozenset((m_id, "C")): "reject",
     }
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     assert remaining == []
     assert len(reviewed) == 1
@@ -231,7 +231,7 @@ def test_apply_review_decisions_normalizes_stale_endpoints_after_later_merge():
     ]
     decisions = {frozenset(("A", "B")): "approve"}
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     merged_id = str(uuid.uuid5(PERSON_ID_NAMESPACE, ",".join(sorted(["s1:a", "s2:b"]))))
     assert reviewed == []
@@ -259,7 +259,7 @@ def test_apply_review_decisions_drops_links_folded_into_same_cluster():
         frozenset(("A", "C")): "approve",
     }
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     assert remaining == []
     assert reviewed == []
@@ -284,7 +284,7 @@ def test_apply_review_decisions_applies_approval_saved_for_later_canonical_id():
         frozenset((m_id, "C")): "approve",
     }
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     assert remaining == []
     assert reviewed == []
@@ -310,7 +310,7 @@ def test_apply_review_decisions_applies_rejection_saved_for_later_canonical_id()
         frozenset((m_id, "C")): "reject",
     }
 
-    new_clusters, remaining, reviewed = apply_review_decisions(clusters, links, decisions)
+    new_clusters, remaining, reviewed, merge_history = apply_review_decisions(clusters, links, decisions)
 
     assert remaining == []
     assert len(reviewed) == 1

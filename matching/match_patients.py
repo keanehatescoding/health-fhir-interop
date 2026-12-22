@@ -201,11 +201,16 @@ def match():
         if record_to_person_id[(a.source, a.key)] != record_to_person_id[(b.source, b.key)]
     ]
 
-    clusters, possible_link_out, reviewed_link_out = apply_review_decisions(
+    clusters, possible_link_out, reviewed_link_out, merge_history = apply_review_decisions(
         clusters, possible_link_out, load_decisions_map(),
     )
 
-    return {"clusters": clusters, "possible_links": possible_link_out, "reviewed_links": reviewed_link_out}
+    return {
+        "clusters": clusters,
+        "possible_links": possible_link_out,
+        "reviewed_links": reviewed_link_out,
+        "merge_history": merge_history,
+    }
 
 
 def apply_review_decisions(clusters, possible_links, decisions_map):
@@ -285,7 +290,8 @@ def apply_review_decisions(clusters, possible_links, decisions_map):
                 finalized.append({**link, "person_id_a": a, "person_id_b": b})
         return finalized
 
-    return list(clusters_by_id.values()), finalize(remaining), finalize(reviewed)
+    merge_history = {old: resolve(old) for old in id_remap}
+    return list(clusters_by_id.values()), finalize(remaining), finalize(reviewed), merge_history
 
 
 def main():
