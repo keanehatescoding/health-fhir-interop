@@ -261,7 +261,9 @@ async function loadPatient(personId) {
   if (!beforeRes || !afterRes) { renderPatientMessage(PATIENT_UNAVAILABLE); return; }
   renderBefore(beforeRes);
   renderAfter(afterRes);
-  // fetched after before/after so it picks up the "viewed" event they just caused
+  // fetched after before/after so it picks up the "viewed" event they just caused;
+  // until then, don't leave the previous patient's trail beside this one's record
+  auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">Loading access history&hellip;</div>';
   const auditRes = await fetchJsonOrNull(`/api/patients/${personId}/audit`).catch(() => null);
   if (!isCurrent()) return;
   if (!auditRes) { renderAuditUnavailable(); return; }
