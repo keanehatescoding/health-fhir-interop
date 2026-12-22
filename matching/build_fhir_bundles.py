@@ -54,6 +54,8 @@ from fhir.resources.R4B.observation import Observation
 from fhir.resources.R4B.patient import Patient
 from fhir.resources.R4B.riskassessment import RiskAssessment
 
+from common.atomic_write import atomic_write_text
+
 DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
 RAW_DIR = DATA_DIR / "raw"
 OUT_DIR = DATA_DIR / "fhir_ready"
@@ -418,9 +420,7 @@ def main():
 
 def _write_ndjson(resource_type, resources):
     path = OUT_DIR / f"{resource_type}.ndjson"
-    with path.open("w") as f:
-        for r in resources:
-            f.write(r.model_dump_json(exclude_none=True) + "\n")
+    atomic_write_text(path, "".join(r.model_dump_json(exclude_none=True) + "\n" for r in resources))
 
 
 if __name__ == "__main__":

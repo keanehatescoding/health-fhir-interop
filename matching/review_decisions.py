@@ -14,6 +14,8 @@ a rebuild).
 import json
 import pathlib
 
+from common.atomic_write import atomic_write_text
+
 DECISIONS_PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "review_decisions.json"
 
 
@@ -29,7 +31,7 @@ def save_decision(person_id_a: str, person_id_b: str, decision: str):
     pair = frozenset((person_id_a, person_id_b))
     decisions = [d for d in load() if frozenset((d["person_id_a"], d["person_id_b"])) != pair]
     decisions.append({"person_id_a": person_id_a, "person_id_b": person_id_b, "decision": decision})
-    DECISIONS_PATH.write_text(json.dumps({"decisions": decisions}, indent=2))
+    atomic_write_text(DECISIONS_PATH, json.dumps({"decisions": decisions}, indent=2))
 
 
 def as_map():
