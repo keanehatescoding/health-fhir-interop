@@ -102,23 +102,27 @@ def test_audit_view_keeps_history_reachable_after_merge(client, monkeypatch):
     }
     monkeypatch.setattr(server, "load_clusters", lambda: clusters)
 
-    audit_log.record_view("p_old_a", "Data Steward (MPI review)", [])
-    audit_log.record_view("p_old_b", "Facility B Physician", [])
-    audit_log.record_view("p_new", "NHIF Claims Officer", [])
-    audit_log.record_review_decision(
+    view_a = audit_log.record_view("p_old_a", "Data Steward (MPI review)", [])
+    view_b = audit_log.record_view("p_old_b", "Facility B Physician", [])
+    view_new = audit_log.record_view("p_new", "NHIF Claims Officer", [])
+    decision = audit_log.record_review_decision(
         ["p_old_a", "p_old_b", "p_new"], "Data Steward (MPI review)", "approve"
     )
+    expected_ids = {e["id"] for e in (view_a, view_b, view_new, decision)}
 
     trail = client.get("/api/patients/p_new/audit").get_json()
     refs = {ref for e in trail for ref in (ent["what"]["reference"] for ent in e["entity"])}
     assert "Patient/p_old_a" in refs
     assert "Patient/p_old_b" in refs
     assert "Patient/p_new" in refs
+    assert {e["id"] for e in trail} == expected_ids
 
     for old_id in ("p_old_a", "p_old_b"):
         resp = client.get(f"/api/patients/{old_id}/audit")
         assert resp.status_code == 200
-        assert len(resp.get_json()) == len(trail)
+        old_trail = resp.get_json()
+        assert len(old_trail) == len(trail)
+        assert {e["id"] for e in old_trail} == expected_ids
 
 
 def test_after_view_unifies_identifiers_and_logs_audit_event(client):
