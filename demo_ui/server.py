@@ -178,8 +178,20 @@ def patient_before(person_id):
 
 @app.post("/api/review-decisions")
 def review_decision():
-    data = request.get_json(force=True)
-    person_id_a, person_id_b, decision = data["person_id_a"], data["person_id_b"], data["decision"]
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "invalid JSON body"}), 400
+
+    person_id_a = data.get("person_id_a")
+    person_id_b = data.get("person_id_b")
+    decision = data.get("decision")
+    if not isinstance(person_id_a, str) or not person_id_a:
+        return jsonify({"error": "person_id_a is required"}), 400
+    if not isinstance(person_id_b, str) or not person_id_b:
+        return jsonify({"error": "person_id_b is required"}), 400
+    if decision not in ("approve", "reject"):
+        return jsonify({"error": "decision must be 'approve' or 'reject'"}), 400
+
     actor = request.headers.get("X-Demo-Actor", "Unknown viewer")
 
     # figure out where person_id_a's records end up after the merge, so the

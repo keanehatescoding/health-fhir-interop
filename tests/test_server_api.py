@@ -162,6 +162,24 @@ def test_dashboard_matches_known_synthetic_dataset_shape(client):
     assert d["consent_denials"][0]["display_name"] == "Susan Nyambura Kariuki"
 
 
+def test_review_decision_rejects_invalid_json(client):
+    resp = client.post("/api/review-decisions", data="not json", content_type="application/json")
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "invalid JSON body"}
+
+
+def test_review_decision_rejects_missing_person_ids(client):
+    resp = client.post("/api/review-decisions", json={"decision": "approve", "person_id_a": "p1"})
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "person_id_b is required"}
+
+
+def test_review_decision_rejects_invalid_decision(client):
+    resp = client.post("/api/review-decisions", json={"person_id_a": "p1", "person_id_b": "p2", "decision": "maybe"})
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "decision must be 'approve' or 'reject'"}
+
+
 def test_before_view_raw_loader_keeps_every_facility_c_visit(tmp_path, monkeypatch):
     """A Facility C patient with two visits must keep both events in the
     "before" view; overwriting the per-key entry per row would silently
