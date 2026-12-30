@@ -158,6 +158,8 @@ def test_dashboard_matches_known_synthetic_dataset_shape(client):
     assert d["single_source_people"] == 4
     assert d["pending_review"] == 1
     assert d["risk_flagged_people"] == 3
+    assert len(d["consent_denials"]) == 1
+    assert d["consent_denials"][0]["display_name"] == "Susan Nyambura Kariuki"
 
 
 def test_review_decision_rejects_invalid_json(client):
