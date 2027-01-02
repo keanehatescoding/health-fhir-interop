@@ -37,6 +37,30 @@ def test_replaces_an_existing_file_and_keeps_its_mode(tmp_path):
     assert leftovers(tmp_path) == []
 
 
+def test_temp_file_is_never_more_readable_than_a_restricted_target(tmp_path, monkeypatch):
+    """Check the mode at creation, before any chmod: someone who opens the temp
+    file then keeps that descriptor even after the mode is tightened."""
+    target = tmp_path / "out.json"
+    target.write_text("old")
+    os.chmod(target, 0o600)
+    created_modes = []
+    real_open = os.open
+
+    def recording_open(path, flags, mode=0o777, **kwargs):
+        fd = real_open(path, flags, mode, **kwargs)
+        if str(path).endswith(".tmp"):
+            created_modes.append(stat.S_IMODE(os.fstat(fd).st_mode))
+        return fd
+
+    monkeypatch.setattr(os, "open", recording_open)
+    previous = os.umask(0o022)
+    try:
+        atomic_write_text(target, "new")
+    finally:
+        os.umask(previous)
+    assert created_modes == [0o600]
+
+
 def test_reader_holding_the_old_file_still_sees_all_of_it(tmp_path):
     """The swap is a rename, not truncate-and-write: a read already in progress
     keeps the complete old contents instead of hitting an empty file."""

@@ -16,13 +16,18 @@ def atomic_write_text(path, text: str) -> None:
     path = pathlib.Path(path)
     # unique per call, so two overlapping rebuilds never share a temp file
     tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-    # 0666 is filtered by the umask, so a new file gets the same mode a plain write would
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    try:
+        mode = path.stat().st_mode & 0o777
+    except FileNotFoundError:
+        mode = None
+    # Create with the target's mode so the temp file is never more readable than
+    # the target. 0666 is filtered by the umask, like a plain write of a new file.
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else mode)
     try:
         with os.fdopen(fd, "w") as f:
-            if path.exists():
-                # keep the target's mode, and set it before any content is written
-                os.chmod(tmp, path.stat().st_mode & 0o777)
+            if mode is not None:
+                # the umask can strip bits at creation, so restore them
+                os.chmod(tmp, mode)
             f.write(text)
         os.replace(tmp, path)
     except BaseException:
