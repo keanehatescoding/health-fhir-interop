@@ -2,7 +2,7 @@
 uploaded to AWS -- HealthLake import failures are slow to debug (minutes per
 cycle), so catching malformed resources locally is cheap insurance.
 
-Run: python matching/validate_bundles.py
+Run: python -m matching.validate_bundles
 """
 import json
 import pathlib

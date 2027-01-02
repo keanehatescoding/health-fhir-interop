@@ -34,7 +34,7 @@ screened for" question. RISK_RULES is a small keyword-matched lookup table,
 not a validated clinical risk model -- good enough for a hackathon demo, not
 for real risk stratification.
 
-Run: python matching/build_fhir_bundles.py
+Run: python -m matching.build_fhir_bundles
 Reads:  data/patient_clusters.json, data/raw/*
 Writes: data/fhir_ready/Patient.ndjson, Encounter.ndjson, Condition.ndjson,
         Observation.ndjson, Claim.ndjson, Consent.ndjson,
@@ -53,6 +53,8 @@ from fhir.resources.R4B.familymemberhistory import FamilyMemberHistory
 from fhir.resources.R4B.observation import Observation
 from fhir.resources.R4B.patient import Patient
 from fhir.resources.R4B.riskassessment import RiskAssessment
+
+from common.atomic_write import atomic_write_text
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -418,9 +420,7 @@ def main():
 
 def _write_ndjson(resource_type, resources):
     path = OUT_DIR / f"{resource_type}.ndjson"
-    with path.open("w") as f:
-        for r in resources:
-            f.write(r.model_dump_json(exclude_none=True) + "\n")
+    atomic_write_text(path, "".join(r.model_dump_json(exclude_none=True) + "\n" for r in resources))
 
 
 if __name__ == "__main__":
