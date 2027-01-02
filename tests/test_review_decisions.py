@@ -3,6 +3,8 @@ the demo UI's approve/reject action. A bug here (e.g. failing to replace an
 existing decision for the same pair) would let a data steward's correction
 silently not take effect on the next pipeline rebuild."""
 import json
+import threading
+import time
 
 import pytest
 
@@ -49,3 +51,21 @@ def test_save_decision_writes_valid_json(isolated_decisions_path):
     review_decisions.save_decision("p1", "p2", "reject")
     on_disk = json.loads(isolated_decisions_path.read_text())
     assert on_disk == {"decisions": [{"person_id_a": "p1", "person_id_b": "p2", "decision": "reject"}]}
+
+
+def test_concurrent_saves_do_not_lose_decisions(monkeypatch):
+    real_load = review_decisions.load
+
+    def slow_load():
+        decisions = real_load()
+        time.sleep(0.05)  # widen the window between read and write
+        return decisions
+
+    monkeypatch.setattr(review_decisions, "load", slow_load)
+    threads = [threading.Thread(target=review_decisions.save_decision, args=(f"a{i}", f"b{i}", "approve"))
+               for i in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(real_load()) == 5

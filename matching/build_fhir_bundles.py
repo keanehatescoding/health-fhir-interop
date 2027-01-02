@@ -34,7 +34,7 @@ screened for" question. RISK_RULES is a small keyword-matched lookup table,
 not a validated clinical risk model -- good enough for a hackathon demo, not
 for real risk stratification.
 
-Run: python matching/build_fhir_bundles.py
+Run: python -m matching.build_fhir_bundles
 Reads:  data/patient_clusters.json, data/raw/*
 Writes: data/fhir_ready/Patient.ndjson, Encounter.ndjson, Condition.ndjson,
         Observation.ndjson, Claim.ndjson, Consent.ndjson,

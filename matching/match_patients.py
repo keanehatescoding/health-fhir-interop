@@ -15,7 +15,7 @@ the above -- "approve" merges the two clusters into one (same as an
 auto-link), "reject" removes the pair from possible_links into
 reviewed_links (informational only, no longer flagged, no Patient.link).
 
-Run: python matching/match_patients.py
+Run: python -m matching.match_patients
 Reads:  data/raw/nhif_claims.csv, data/raw/facility_b_akuh.json, data/raw/facility_c_clinic.txt,
         data/review_decisions.json
 Writes: data/patient_clusters.json

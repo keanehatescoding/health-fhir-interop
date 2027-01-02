@@ -14,11 +14,16 @@ def leftovers(directory):
     return [p.name for p in directory.iterdir() if p.name.endswith(".tmp")]
 
 
-def test_writes_a_new_file_with_normal_permissions(tmp_path):
+@pytest.mark.parametrize("umask, mode", [(0o022, 0o644), (0o077, 0o600)])
+def test_new_file_permissions_follow_the_umask(tmp_path, umask, mode):
     target = tmp_path / "out.json"
-    atomic_write_text(target, '{"a": 1}')
+    previous = os.umask(umask)
+    try:
+        atomic_write_text(target, '{"a": 1}')
+    finally:
+        os.umask(previous)
     assert target.read_text() == '{"a": 1}'
-    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    assert stat.S_IMODE(target.stat().st_mode) == mode
     assert leftovers(tmp_path) == []
 
 

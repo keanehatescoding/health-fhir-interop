@@ -9,19 +9,22 @@ target is atomic on POSIX: readers see either the old file or the new one.
 """
 import os
 import pathlib
-import tempfile
+import uuid
 
 
 def atomic_write_text(path, text: str) -> None:
     path = pathlib.Path(path)
     # unique per call, so two overlapping rebuilds never share a temp file
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    # 0666 is filtered by the umask, so a new file gets the same mode a plain write would
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
         with os.fdopen(fd, "w") as f:
+            if path.exists():
+                # keep the target's mode, and set it before any content is written
+                os.chmod(tmp, path.stat().st_mode & 0o777)
             f.write(text)
-        # mkstemp creates the file 0600; keep the target's mode (or a normal 0644)
-        os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
         os.replace(tmp, path)
     except BaseException:
-        pathlib.Path(tmp).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         raise
