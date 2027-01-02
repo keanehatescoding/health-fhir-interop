@@ -29,6 +29,26 @@ FHIR_READY_DIR = pathlib.Path(__file__).resolve().parent.parent / "data" / "fhir
 _RESOURCE_TYPES = ["Patient", "Encounter", "Condition", "Observation", "MedicationRequest", "Claim", "Consent",
                    "FamilyMemberHistory", "RiskAssessment"]
 
+# Role-based access control: which FHIR resource types each "Viewing as"
+# actor (demo_ui's X-Demo-Actor header) is scoped to see on the unified
+# "after" record. This is deliberately independent of consent: consent
+# governs what the PATIENT allowed shared at all; this governs what a given
+# VIEWER's role is allowed to see of what's permitted. Patient and Consent
+# are visible to every recognized role -- everyone needs to know who the
+# record is and why something might be missing.
+#
+# None means unrestricted (the Data Steward reviews raw identity-match data
+# across all sources, so needs everything). An actor not in this map falls
+# back to DEFAULT_ROLE_SCOPE -- fail closed rather than fail open.
+ROLE_SCOPES = {
+    "Data Steward (MPI review)": None,
+    "NHIF Claims Officer": {"Patient", "Consent", "Encounter", "Claim"},
+    "Facility B Physician": {"Patient", "Consent", "Encounter", "Condition", "Observation",
+                              "FamilyMemberHistory", "RiskAssessment"},
+    "Facility C Nurse": {"Patient", "Consent", "Encounter", "Condition", "Observation"},
+}
+DEFAULT_ROLE_SCOPE = {"Patient", "Consent"}
+
 
 def _mode():
     return os.environ.get("HEALTHLAKE_MODE", "mock")
@@ -143,6 +163,30 @@ def apply_consent_filter(bundle: dict) -> dict:
         for source, count in withheld_counts.items()
     ]
     return _bundle(kept), withheld
+
+
+def apply_role_filter(bundle: dict, actor: str) -> tuple[dict, list]:
+    """Restricts a bundle to the FHIR resource types the given actor's role
+    is scoped to see (ROLE_SCOPES above). Returns (filtered_bundle,
+    hidden_summary) where hidden_summary is a list of
+    {"resource_type", "count"} for what got excluded by role scope, so the
+    UI can say WHY data is missing (mirrors apply_consent_filter's
+    withheld_summary, but for viewer role rather than patient consent).
+    """
+    allowed = ROLE_SCOPES.get(actor, DEFAULT_ROLE_SCOPE)
+    if allowed is None:
+        return bundle, []
+
+    resources = [e["resource"] for e in bundle.get("entry", [])]
+    kept, hidden_counts = [], {}
+    for r in resources:
+        if r["resourceType"] not in allowed:
+            hidden_counts[r["resourceType"]] = hidden_counts.get(r["resourceType"], 0) + 1
+            continue
+        kept.append(r)
+
+    hidden = [{"resource_type": rt, "count": count} for rt, count in sorted(hidden_counts.items())]
+    return _bundle(kept), hidden
 
 
 if __name__ == "__main__":

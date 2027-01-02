@@ -38,6 +38,8 @@
   .id-badge.consent-permit { background: #ecfdf5; color: var(--after); font-family: inherit; }
   .id-badge.consent-deny { background: var(--review-bg); color: var(--review); font-family: inherit; font-weight: 600; }
   .withheld-notice { background: var(--review-bg); color: var(--review); border: 1px solid var(--review); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+  .role-hidden-notice { background: #eff6ff; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+  .role-scope-bar { padding: 8px 28px; background: #eff6ff; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--accent); }
   .family-card { border-color: #d8b4fe; }
   .risk-item { border-left: 3px solid var(--border); padding: 6px 0 6px 12px; margin: 8px 0; font-size: 13px; }
   .risk-outcome { font-weight: 600; display: flex; align-items: center; gap: 8px; }
@@ -103,6 +105,7 @@
     <select id="patient-picker"></select>
   </div>
 </header>
+<div class="role-scope-bar" id="role-scope-bar"></div>
 <main>
   <div id="patient-view">
     <div class="review-banner" id="review-banner"></div>
@@ -145,8 +148,33 @@ const viewToggle = document.getElementById('view-toggle');
 const dashStats = document.getElementById('dash-stats');
 const dashDenials = document.getElementById('dash-denials');
 const dashRisk = document.getElementById('dash-risk');
+const roleScopeBar = document.getElementById('role-scope-bar');
 
-actorPicker.addEventListener('change', () => { if (picker.value) loadPatient(picker.value); });
+// Mirrors query_api.healthlake_query.ROLE_SCOPES -- display-only, the
+// server is the actual enforcement point. null = unrestricted.
+const ROLE_SCOPES = {
+  'Data Steward (MPI review)': null,
+  'NHIF Claims Officer': ['Encounter', 'Claim'],
+  'Facility B Physician': ['Encounter', 'Condition', 'Observation', 'FamilyMemberHistory', 'RiskAssessment'],
+  'Facility C Nurse': ['Encounter', 'Condition', 'Observation'],
+};
+
+function renderRoleScopeBar() {
+  const scope = ROLE_SCOPES[actorPicker.value];
+  roleScopeBar.textContent = scope
+    ? `Role scope: sees Patient, Consent, ${scope.join(', ')} — everything else is hidden, regardless of consent.`
+    : `Role scope: unrestricted — full access for identity-match review.`;
+}
+
+actorPicker.addEventListener('change', () => {
+  renderRoleScopeBar();
+  if (!picker.value) return;
+  // The scope bar already names the new role; don't leave the previous role's
+  // (possibly broader) record under it while the new one loads.
+  afterPanel.innerHTML = `<div class="empty">Loading the record as seen by ${escapeHtml(actorPicker.value)}&hellip;</div>`;
+  loadPatient(picker.value);
+});
+renderRoleScopeBar();
 
 viewToggle.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-view]');
@@ -246,11 +274,14 @@ let patientLoadSeq = 0;
 async function loadPatient(personId) {
   const seq = ++patientLoadSeq;
   const isCurrent = () => seq === patientLoadSeq;
+  // The role this record is requested as -- what the notices must name, even
+  // if the selector changes before the response arrives.
+  const actor = actorPicker.value;
   let beforeRes, afterRes;
   try {
     [beforeRes, afterRes] = await Promise.all([
       fetchJsonOrNull(`/api/patients/${personId}/before`),
-      fetchJsonOrNull(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actorPicker.value } }),
+      fetchJsonOrNull(`/api/patients/${personId}/after`, { headers: { 'X-Demo-Actor': actor } }),
     ]);
   } catch (err) {
     // network failure or a body that isn't JSON -- not the same as a 404
@@ -260,7 +291,7 @@ async function loadPatient(personId) {
   if (!isCurrent()) return;
   if (!beforeRes || !afterRes) { renderPatientMessage(PATIENT_UNAVAILABLE); return; }
   renderBefore(beforeRes);
-  renderAfter(afterRes);
+  renderAfter(afterRes, actor);
   // fetched after before/after so it picks up the "viewed" event they just caused;
   // until then, don't leave the previous patient's trail beside this one's record
   auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">Loading access history&hellip;</div>';
@@ -280,6 +311,12 @@ async function decideReview(personIdA, personIdB, decision) {
   await loadPatients(result.person_id);
 }
 
+// For text that didn't come from our own pipeline output -- notably the audit
+// actor, which is whatever X-Demo-Actor header a client sent, stored verbatim.
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function renderAudit(events) {
   if (!events.length) {
     auditPanel.innerHTML = '<h3>Access &amp; Audit Trail</h3><div class="empty">No recorded access yet</div>';
@@ -294,8 +331,8 @@ function renderAudit(events) {
     return `<div class="audit-row">
       <span class="audit-time">${time}</span>
       <span class="audit-action-badge ${kind}">${label}</span>
-      <span class="audit-actor">${actor}</span>
-      <span class="audit-desc">${entity.description || ''}</span>
+      <span class="audit-actor">${escapeHtml(actor)}</span>
+      <span class="audit-desc">${escapeHtml(entity.description || '')}</span>
     </div>`;
   }).join('');
   auditPanel.innerHTML = `<h3>Access &amp; Audit Trail</h3>${rows}`;
@@ -343,7 +380,7 @@ function renderBefore(data) {
   }).join('') || '<div class="empty">No records</div>';
 }
 
-function renderAfter({ bundle, withheld }) {
+function renderAfter({ bundle, withheld, role_hidden }, actor) {
   const resources = (bundle.entry || []).map(e => e.resource);
   const patient = resources.find(r => r.resourceType === 'Patient');
   if (!patient) { afterPanel.innerHTML = '<div class="empty">No unified record yet</div>'; return; }
@@ -360,6 +397,10 @@ function renderAfter({ bundle, withheld }) {
 
   const withheldHtml = (withheld || []).map(w =>
     `<div class="withheld-notice">&#128274; ${w.count} record${w.count > 1 ? 's' : ''} from ${w.organization} withheld &mdash; patient did not consent to sharing this source.</div>`
+  ).join('');
+
+  const roleHiddenHtml = (role_hidden || []).map(h =>
+    `<div class="role-hidden-notice">&#128065; ${h.count} ${h.resource_type} record${h.count > 1 ? 's' : ''} hidden &mdash; outside ${escapeHtml(actor)}'s role scope.</div>`
   ).join('');
 
   const familyHistory = resources.filter(r => r.resourceType === 'FamilyMemberHistory');
@@ -387,13 +428,24 @@ function renderAfter({ bundle, withheld }) {
     ${riskHtml}
   </div>` : '';
 
+  // An Encounter is normally represented by what was recorded at it: the
+  // Conditions/Observations that reference it, or (Claims carry no encounter
+  // reference) a Claim from the same source on the same day. It's only listed
+  // itself when nothing visible represents it -- e.g. role scope hid those
+  // details -- so the visit still shows.
+  const referencedEncounters = new Set(resources.map(r => r.encounter && r.encounter.reference).filter(Boolean));
+  const claimedVisits = new Set(resources.filter(r => r.resourceType === 'Claim')
+    .map(r => `${r.meta && r.meta.source}|${r.created}`));
+  const representsVisit = r => referencedEncounters.has(`Encounter/${r.id}`)
+    || claimedVisits.has(`${r.meta && r.meta.source}|${r.period && r.period.start}`);
   const timeline = resources
-    // Encounter/Consent/FamilyMemberHistory/RiskAssessment carry no info
-    // beyond what's already shown elsewhere (consent badges, family card).
-    .filter(r => !['Patient', 'Encounter', 'Consent', 'FamilyMemberHistory', 'RiskAssessment'].includes(r.resourceType))
+    // Consent/FamilyMemberHistory/RiskAssessment carry no info beyond what's
+    // already shown elsewhere (consent badges, family card).
+    .filter(r => !['Patient', 'Consent', 'FamilyMemberHistory', 'RiskAssessment'].includes(r.resourceType))
+    .filter(r => r.resourceType !== 'Encounter' || !representsVisit(r))
     .map(r => {
       let date = (r.period && r.period.start) || r.created || r.recordedDate || r.effectiveDateTime || '';
-      let label = (r.code && r.code.text) || r.resourceType;
+      let label = (r.code && r.code.text) || (r.resourceType === 'Encounter' ? 'Visit' : r.resourceType);
       let detail = '';
       if (r.resourceType === 'Observation') detail = r.valueString || '';
       if (r.resourceType === 'Claim') detail = `KES ${r.total.value} claim`;
@@ -413,6 +465,7 @@ function renderAfter({ bundle, withheld }) {
     <div class="field-row"><b>Consent per source:</b></div>
     <div>${consentBadges}</div>
     ${withheldHtml}
+    ${roleHiddenHtml}
     ${timelineHtml || '<div class="empty">No linked clinical events</div>'}
   </div>
   ${familyCardHtml}`;
